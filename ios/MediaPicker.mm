@@ -107,6 +107,19 @@ RCT_EXPORT_MODULE()
     [self finishWith:[MPKResults errorWithCode:code message:@"No view controller to present from"]];
     return;
   }
+  // The cropper follows the camera or library while that picker is still animating away. Presenting during
+  // the dismissal can drop the cropper (the promise never settles) or show it blank and frozen, so wait for
+  // the transition to end. RCTPresentedViewController skips a controller that is being dismissed, so the
+  // picker is the presenter's presentedViewController here.
+  id<UIViewControllerTransitionCoordinator> transition =
+      presenter.presentedViewController.transitionCoordinator ?: presenter.transitionCoordinator;
+  if (transition != nil) {
+    [transition animateAlongsideTransition:nil
+                                completion:^(__unused id<UIViewControllerTransitionCoordinatorContext> context) {
+      [self present:controller orFailWith:code];
+    }];
+    return;
+  }
   [presenter presentViewController:controller animated:YES completion:nil];
 }
 
