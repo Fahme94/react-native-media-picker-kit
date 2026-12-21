@@ -312,6 +312,57 @@
   XCTAssertEqualObjects(asset[@"cropRect"], (@{@"x": @100, @"y": @50, @"width": @600, @"height": @600}));
 }
 
+/// The delegate dismisses the picker and the in-memory photo reaches the
+/// cropper while that dismissal is still animating. UIKit drops a presentation
+/// made then, so this presents a real picker first and checks the cropper is
+/// actually on screen afterwards, not only that the crop branch was taken.
+- (void)testCropperAppearsAfterThePickerFinishesDismissing
+{
+  UIWindowScene *scene = (UIWindowScene *)UIApplication.sharedApplication.connectedScenes.anyObject;
+  UIViewController *root = scene.keyWindow.rootViewController;
+  XCTAssertNotNil(root, @"the host app has no root view controller");
+  // Present over whatever is already up (a red box when Metro is not running).
+  while (root.presentedViewController != nil) root = root.presentedViewController;
+
+  UIImagePickerController *picker = [UIImagePickerController new];
+  // The camera covers the screen, so its dismissal also puts the presenter back in the window.
+  picker.modalPresentationStyle = UIModalPresentationFullScreen;
+  XCTestExpectation *shown = [self expectationWithDescription:@"picker presented"];
+  [root presentViewController:picker animated:YES completion:^{ [shown fulfill]; }];
+  [self waitForExpectations:@[shown] timeout:10];
+
+  __block NSDictionary *result = nil;
+  XCTestExpectation *done = [self expectationWithDescription:@"crop resolved"];
+  id<MediaPickerProbe> module = [self moduleWithOptions:@{@"cropping": @YES} onResult:^(NSDictionary *r) {
+    result = r;
+    [done fulfill];
+  }];
+  [module imagePickerController:picker didFinishPickingMediaWithInfo:@{
+    UIImagePickerControllerMediaType: UTTypeImage.identifier,
+    UIImagePickerControllerOriginalImage: [self imageOfSize:CGSizeMake(1200, 900)]}];
+
+  Class cropperClass = NSClassFromString(@"TOCropViewController");
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:10];
+  while (![root.presentedViewController isKindOfClass:cropperClass] && [deadline timeIntervalSinceNow] > 0) {
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+  }
+  UIViewController *cropper = root.presentedViewController;
+  XCTAssertTrue([cropper isKindOfClass:cropperClass], @"the cropper was dropped during the picker's dismissal");
+  if (![cropper isKindOfClass:cropperClass]) return;
+
+  [module cropViewController:cropper
+              didCropToImage:[self imageOfSize:CGSizeMake(600, 600)]
+                    withRect:CGRectMake(0, 0, 600, 600)
+                       angle:0];
+  [self waitForExpectations:@[done] timeout:60];
+  [self assertFileBackedAsset:[self onlyAssetOf:result]];
+
+  deadline = [NSDate dateWithTimeIntervalSinceNow:5];
+  while (root.presentedViewController != nil && [deadline timeIntervalSinceNow] > 0) {
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+  }
+}
+
 #pragma mark - compression
 
 /// The point of a byte budget is that the file really is under it, so these
