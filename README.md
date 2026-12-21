@@ -13,11 +13,11 @@ Pick photos and videos in React Native — from the gallery **without asking for
 
 <table>
   <tr>
-    <td align="center"><img src="docs/media/pick-ios.gif" width="180" alt="Picking a photo" /><br />Pick</td>
-    <td align="center"><img src="docs/media/multi-select-ios.gif" width="180" alt="Picking several photos" /><br />Pick several</td>
-    <td align="center"><img src="docs/media/crop-ios.gif" width="180" alt="Cropping a photo" /><br />Crop</td>
-    <td align="center"><img src="docs/media/camera-android.gif" width="180" alt="Taking a photo" /><br />Camera</td>
-    <td align="center"><img src="docs/media/preselected-ios.gif" width="180" alt="Reopening with earlier picks ticked" /><br />Keep earlier picks</td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Fahme94/react-native-media-picker-kit/main/docs/media/pick-ios.gif" width="180" alt="Picking a photo" /><br />Pick</td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Fahme94/react-native-media-picker-kit/main/docs/media/multi-select-ios.gif" width="180" alt="Picking several photos" /><br />Pick several</td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Fahme94/react-native-media-picker-kit/main/docs/media/crop-ios.gif" width="180" alt="Cropping a photo" /><br />Crop</td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Fahme94/react-native-media-picker-kit/main/docs/media/camera-android.gif" width="180" alt="Taking a photo" /><br />Camera</td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Fahme94/react-native-media-picker-kit/main/docs/media/preselected-ios.gif" width="180" alt="Reopening with earlier picks ticked" /><br />Keep earlier picks</td>
   </tr>
 </table>
 
