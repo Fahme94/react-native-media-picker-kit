@@ -275,11 +275,11 @@ final class PickerUITests: XCTestCase {
     dismissCamera()
   }
 
-  /// Older camera UIs give the close control an identifier; newer ones show a
-  /// plain Cancel button.
+  /// The close control is named differently across camera UIs: an identifier
+  /// on older ones, a plain Cancel button on iOS 26, and DismissButton on iOS 27.
   private func dismissCamera() {
-    let dismiss = app.buttons["DismissImagePickerButton"]
-    (dismiss.exists ? dismiss : app.buttons["Cancel"]).tap()
+    let candidates = ["DismissImagePickerButton", "DismissButton", "Cancel"].map { app.buttons[$0] }
+    (candidates.first { $0.exists } ?? candidates.last!).tap()
   }
 
   /// Clears the permission prompt and waits for the shutter. A simulator on a
