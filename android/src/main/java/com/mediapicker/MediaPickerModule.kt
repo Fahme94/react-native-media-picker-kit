@@ -53,7 +53,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
     // `activity` is non-null in React Native 0.81+, where this listener became
     // Kotlin; it was a Java platform type before that, which accepts either.
     // Declaring it non-null is the one signature that compiles on both, and the
-    // parameter is unused here anyway — `currentActivity` is what gets used.
+    // parameter is unused here anyway — `reactApplicationContext.currentActivity` is what gets used.
     override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
       when (requestCode) {
         RC_PICK -> handlePickResult(resultCode, data)
@@ -78,7 +78,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
   // --- JS surface ---------------------------------------------------------
 
   override fun pickMedia(options: ReadableMap, promise: Promise) {
-    val activity = currentActivity
+    val activity = reactApplicationContext.currentActivity
       ?: return promise.resolve(Results.error(ErrorCode.OTHERS, "No foreground activity"))
     if (!pending.claim(promise, options)) {
       return promise.resolve(Results.error(ErrorCode.PICKER_BUSY, "A picker is already open"))
@@ -100,7 +100,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
   }
 
   override fun captureMedia(options: ReadableMap, promise: Promise) {
-    val activity = currentActivity
+    val activity = reactApplicationContext.currentActivity
       ?: return promise.resolve(Results.error(ErrorCode.OTHERS, "No foreground activity"))
     if (!pending.claim(promise, options)) {
       return promise.resolve(Results.error(ErrorCode.PICKER_BUSY, "A picker is already open"))
@@ -114,7 +114,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
   }
 
   override fun cropImage(options: ReadableMap, promise: Promise) {
-    val activity = currentActivity
+    val activity = reactApplicationContext.currentActivity
       ?: return promise.resolve(Results.error(ErrorCode.OTHERS, "No foreground activity"))
     if (!pending.claim(promise, options)) {
       return promise.resolve(Results.error(ErrorCode.PICKER_BUSY, "A picker is already open"))
@@ -227,7 +227,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
           if (!granted) {
             finish(Results.error(ErrorCode.PERMISSION, "Camera permission was denied"))
           } else {
-            val current = currentActivity
+            val current = reactApplicationContext.currentActivity
             if (current == null) {
               finish(Results.error(ErrorCode.OTHERS, "No foreground activity"))
             } else {
@@ -332,7 +332,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
     deselected: List<String> = emptyList()
   ) {
     if (options.flag("cropping") && files.size == 1 && !MediaFiles.isVideo(files[0].mime)) {
-      val activity = currentActivity
+      val activity = reactApplicationContext.currentActivity
         ?: return finish(Results.error(ErrorCode.OTHERS, "No foreground activity"))
       pending.originalUri = originalUris.firstOrNull()
       activity.runOnUiThread {
