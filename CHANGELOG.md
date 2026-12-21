@@ -4,6 +4,18 @@ All notable changes to this package. The format follows [Keep a Changelog](https
 and from 1.0.0 the package follows [Semantic Versioning](https://semver.org/): option names, result fields
 and error codes only change in a major version.
 
+## [1.0.2] - 2026-12-21
+
+### Fixed
+
+- iOS: with `cropping: true`, the cropper was presented while the camera or library was still closing. It
+  could be dropped, leaving the promise unsettled, or show as a blank, frozen screen. The cropper now waits
+  for that dismissal to finish.
+- Android: the module did not compile on newer React Native versions (0.88 among them), where
+  `ReactContextBaseJavaModule` is Kotlin and `currentActivity` no longer resolves. It now reads the activity from
+  `reactApplicationContext`, which works from 0.79 on.
+- The README's GIFs did not show on the npm page. They now load from the repository.
+
 ## [1.0.1] - 2026-10-30
 
 Documentation and package metadata only. No code changes.
@@ -106,6 +118,7 @@ The API is now stable. Nothing a caller uses changes from 0.2.2 apart from the o
 
 First release: `pickMedia`, `captureMedia`, `cropImage` and `cleanTempFiles`, with the Expo config plugin.
 
+[1.0.2]: https://github.com/Fahme94/react-native-media-picker-kit/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Fahme94/react-native-media-picker-kit/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Fahme94/react-native-media-picker-kit/compare/v0.2.2...v1.0.0
 [0.2.2]: https://github.com/Fahme94/react-native-media-picker-kit/compare/v0.2.1...v0.2.2
