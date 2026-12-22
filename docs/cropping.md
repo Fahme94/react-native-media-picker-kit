@@ -55,11 +55,29 @@ you get back fewer edited images than the user thinks they chose, with nothing t
 | Option | Default | |
 | --- | --- | --- |
 | `cropperToolbarTitle` | `'Edit Photo'` | |
+| `cropperTheme` | `'system'` | **Android only.** `'dark'` for a black crop screen, see below |
 | `cropperToolbarColor` | `'#424242'` | Android toolbar background / iOS accent |
-| `cropperActiveWidgetColor` | `'#424242'` | |
+| `cropperActiveWidgetColor` | `'#FFFFFF'` | Android toolbar icons |
 | `cropperChooseText` | `'Choose'` | Confirm button label, both platforms |
 | `cropperCancelText` | `'Cancel'` | **iOS only** — the Android cropper uses an unlabelled back arrow |
 | `cropperCircleOverlay` | `false` | Circular mask over a square crop |
+
+### Dark crop screen
+
+The iOS cropper is always dark. On Android it follows the system's light or dark mode, on a white
+background either way. `cropperTheme: 'dark'` makes it a black photo editor in both modes:
+
+```ts
+await pickMedia({
+  cropping: true,
+  cropperTheme: 'dark',
+  cropperActiveWidgetColor: '#4FD1C5',
+});
+```
+
+The title and back arrow are white, and `cropperActiveWidgetColor` tints the toolbar icons, the confirm
+label, the crop corners and the spinner. The toolbar defaults to `'#000000'` here; set
+`cropperToolbarColor` to change it.
 
 ## Under the hood
 

@@ -39,6 +39,7 @@ const DEFAULTS: Required<
     | 'freeStyleCropEnabled'
     | 'cropperCircleOverlay'
     | 'cropperToolbarTitle'
+    | 'cropperTheme'
     | 'cropperToolbarColor'
     | 'cropperActiveWidgetColor'
     | 'cropperChooseText'
@@ -71,8 +72,10 @@ const DEFAULTS: Required<
   freeStyleCropEnabled: false,
   cropperCircleOverlay: false,
   cropperToolbarTitle: 'Edit Photo',
+  cropperTheme: 'system',
   cropperToolbarColor: '#424242',
-  cropperActiveWidgetColor: '#424242',
+  // White like the title: the toolbar's own colour here would hide the icons.
+  cropperActiveWidgetColor: '#FFFFFF',
   cropperChooseText: 'Choose',
   cropperCancelText: 'Cancel',
 };
@@ -90,6 +93,7 @@ function toResult(raw: unknown): PickerResult {
 function normalize(options: PickerOptions) {
   return {
     ...DEFAULTS,
+    ...(options.cropperTheme === 'dark' ? { cropperToolbarColor: '#000000' } : null),
     ...stripUndefined(options),
     restrictMimeTypes: options.restrictMimeTypes ?? [],
     preselected: options.preselected ?? [],
