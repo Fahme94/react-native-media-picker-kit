@@ -271,6 +271,17 @@ class PickerUiTest {
   }
 
   @Test
+  fun theDarkCropperReturnsACropLikeTheDefaultOne() {
+    tap("Photo + dark crop")
+    pickCell(0)
+    confirmCrop()
+
+    val asset = nextResult("Photo + dark crop").onlyAsset()
+    assertFileBacked(asset)
+    assertNotNull("no cropRect: $asset", asset.optJSONObject("cropRect"))
+  }
+
+  @Test
   fun backingOutOfTheCropperIsACancel() {
     tap("Photo + crop 1:1")
     pickCell(0)

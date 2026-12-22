@@ -324,8 +324,9 @@ See [Cropping](cropping.md) for behaviour and constraints.
 | `freeStyleCropEnabled` | `boolean` | `false` | Let the user change the aspect ratio |
 | `cropperCircleOverlay` | `boolean` | `false` | Circular mask |
 | `cropperToolbarTitle` | `string` | `'Edit Photo'` | |
-| `cropperToolbarColor` | `string` | `'#424242'` | Hex. Android toolbar / iOS accent |
-| `cropperActiveWidgetColor` | `string` | `'#424242'` | Hex |
+| `cropperTheme` | `'system' \| 'dark'` | `'system'` | **Android only.** See [Dark crop screen](cropping.md#dark-crop-screen) |
+| `cropperToolbarColor` | `string` | `'#424242'` | Hex. Android toolbar / iOS accent. `'#000000'` with the dark theme |
+| `cropperActiveWidgetColor` | `string` | `'#FFFFFF'` | Hex. Android toolbar icons, and more with the dark theme |
 | `cropperChooseText` | `string` | `'Choose'` | Confirm button label |
 | `cropperCancelText` | `string` | `'Cancel'` | iOS only — the Android cropper uses an unlabelled back arrow |
 

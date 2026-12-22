@@ -285,7 +285,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
 
   private fun startCrop(activity: Activity, source: Uri, options: ReadableMap) {
     try {
-      activity.startActivityForResult(cropper.intent(activity, source, options), RC_CROP)
+      activity.startActivityForResult(cropper.intent(source, options), RC_CROP)
     } catch (e: Exception) {
       finish(Results.error(ErrorCode.CROP_FAILED, e.message ?: "Could not open the cropper"))
     }

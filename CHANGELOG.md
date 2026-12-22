@@ -4,6 +4,21 @@ All notable changes to this package. The format follows [Keep a Changelog](https
 and from 1.0.0 the package follows [Semantic Versioning](https://semver.org/): option names, result fields
 and error codes only change in a major version.
 
+## [Unreleased]
+
+### Added
+
+- `cropperTheme: 'dark'` for a black crop screen on Android in both light and dark mode, where
+  `cropperActiveWidgetColor` also tints the confirm label, the crop corners and the spinner. The default,
+  `'system'`, keeps the existing screen. See [Dark crop screen](docs/cropping.md#dark-crop-screen).
+  ([#3](https://github.com/Fahme94/react-native-media-picker-kit/issues/3))
+
+### Fixed
+
+- Android: the rotate and flip icons were invisible on the crop screen by default, because
+  `cropperActiveWidgetColor` and `cropperToolbarColor` were both `'#424242'`. The first is now `'#FFFFFF'`.
+  ([#3](https://github.com/Fahme94/react-native-media-picker-kit/issues/3))
+
 ## [1.0.2] - 2026-12-21
 
 ### Fixed

@@ -1,6 +1,5 @@
 package com.mediapicker
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -20,11 +19,12 @@ internal class Cropper(private val context: Context) {
 
   class Cropped(val file: File, val cropRect: WritableMap?)
 
-  fun intent(activity: Activity, source: Uri, options: ReadableMap): Intent {
+  fun intent(source: Uri, options: ReadableMap): Intent {
     val cropWidth = options.intOr("cropWidth", 0)
     val cropHeight = options.intOr("cropHeight", 0)
     val freeStyle = options.flag("freeStyleCropEnabled")
     val circle = options.flag("cropperCircleOverlay")
+    val dark = options.getString("cropperTheme") == "dark"
     val output = MediaFiles.newCacheFile(context, "jpg")
 
     val cropOptions = CropImageOptions().apply {
@@ -57,11 +57,32 @@ internal class Cropper(private val context: Context) {
         }
       }
 
+      if (dark) applyDarkColors()
       parseColor(options.getString("cropperToolbarColor"))?.let { toolbarColor = it }
-      parseColor(options.getString("cropperActiveWidgetColor"))?.let { activityMenuIconColor = it }
+      parseColor(options.getString("cropperActiveWidgetColor"))?.let {
+        activityMenuIconColor = it
+        // Dark theme only: apps that already set an accent chose it for the
+        // icons, and the rest of their crop screen should not change with it.
+        if (dark) {
+          activityMenuTextColor = it
+          borderCornerColor = it
+          progressBarColor = it
+        }
+      }
     }
 
-    return CropImageContract().createIntent(activity, CropImageContractOptions(source, cropOptions))
+    val intent = CropImageContract().createIntent(context, CropImageContractOptions(source, cropOptions))
+    return if (dark) intent.setClass(context, DarkCropImageActivity::class.java) else intent
+  }
+
+  /** Black around the photo, with a quieter frame and grid than the cropper's own. */
+  private fun CropImageOptions.applyDarkColors() {
+    activityBackgroundColor = Color.BLACK
+    backgroundColor = Color.argb(170, 0, 0, 0)
+    borderLineColor = Color.argb(200, 255, 255, 255)
+    guidelinesColor = Color.argb(110, 255, 255, 255)
+    toolbarTitleColor = Color.WHITE
+    toolbarBackButtonColor = Color.WHITE
   }
 
   /** Throws with the reason when the cropper did not produce a file. */
