@@ -20,6 +20,13 @@ export const VideoQuality = {
 
 export type VideoQuality = (typeof VideoQuality)[keyof typeof VideoQuality];
 
+export const CropperTheme = {
+  system: 'system',
+  dark: 'dark',
+} as const;
+
+export type CropperTheme = (typeof CropperTheme)[keyof typeof CropperTheme];
+
 export type PresentationStyle =
   | 'currentContext'
   | 'pageSheet'
@@ -137,8 +144,17 @@ export interface PickerOptions {
   freeStyleCropEnabled?: boolean;
   cropperCircleOverlay?: boolean;
   cropperToolbarTitle?: string;
-  /** Hex, e.g. '#424242'. Android toolbar / iOS accent. */
+  /**
+   * Android only; the iOS cropper is always dark. `dark` is a black crop screen
+   * whatever the system is set to. Default 'system'.
+   */
+  cropperTheme?: CropperTheme;
+  /** Hex, e.g. '#424242'. Android toolbar / iOS accent. '#000000' when `cropperTheme` is `dark`. */
   cropperToolbarColor?: string;
+  /**
+   * Hex. Tints the Android toolbar icons, and with `cropperTheme: 'dark'` also
+   * the confirm label, the crop corners and the spinner. Default '#FFFFFF'.
+   */
   cropperActiveWidgetColor?: string;
   cropperChooseText?: string;
   cropperCancelText?: string;
