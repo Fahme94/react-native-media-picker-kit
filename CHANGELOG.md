@@ -24,6 +24,10 @@ and error codes only change in a major version.
 - iOS: swiping the gallery down to close it left the promise pending, and every later call resolved with
   `picker_busy` until the app was restarted. The swipe is now a cancel, like the Cancel button.
   ([#7](https://github.com/Fahme94/react-native-media-picker-kit/issues/7))
+- iOS: closing the screen under an open gallery, camera or cropper, such as a React Native `Modal` that the
+  picker was opened from, left the module stuck on `picker_busy` in the same way. The call now resolves as a
+  cancel. See [Opening the picker from a modal](docs/troubleshooting.md#ios-the-picker-closes-as-soon-as-it-opens).
+  ([#8](https://github.com/Fahme94/react-native-media-picker-kit/issues/8))
 
 ## [1.0.2] - 2026-12-21
 

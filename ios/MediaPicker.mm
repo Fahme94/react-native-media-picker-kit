@@ -1,6 +1,7 @@
 #import "MediaPicker.h"
 
 #import <React/RCTUtils.h>
+#import <objc/runtime.h>
 
 #import "MPKCameraCapture.h"
 #import "MPKCropper.h"
@@ -9,6 +10,30 @@
 #import "MPKMediaFiles.h"
 #import "MPKResults.h"
 #import "MPKVideoProcessing.h"
+
+/// Runs its block once, at the latest when it is freed. Attached to a screen, it
+/// is freed with it, which is the only sign of a screen that went away because the
+/// app closed the one underneath: UIKit tells none of the screen's delegates.
+@interface MPKScreenWatch : NSObject
+@property (nonatomic, copy, nullable) dispatch_block_t onGone;
+- (void)fire;
+@end
+
+@implementation MPKScreenWatch
+
+- (void)fire
+{
+  dispatch_block_t onGone = self.onGone;
+  self.onGone = nil;
+  if (onGone) onGone();
+}
+
+- (void)dealloc
+{
+  [self fire];
+}
+
+@end
 
 /// The JS surface. Owns the one call that can be open at a time and walks it
 /// through gallery, camera and cropper; what each of those screens does lives in
@@ -121,7 +146,31 @@ RCT_EXPORT_MODULE()
     }];
     return;
   }
+  [self watch:controller];
   [presenter presentViewController:controller animated:YES completion:nil];
+}
+
+/// Cancels the open call if the screen goes away before it reports an outcome.
+- (void)watch:(UIViewController *)screen
+{
+  MPKScreenWatch *watch = [MPKScreenWatch new];
+  __weak MediaPicker *weakSelf = self;
+  watch.onGone = ^{ [weakSelf finishWith:[MPKResults cancelled]]; };
+  objc_setAssociatedObject(screen, @selector(watch:), watch, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (nullable MPKScreenWatch *)watchOf:(UIViewController *)screen
+{
+  return objc_getAssociatedObject(screen, @selector(watch:));
+}
+
+/// For a screen that has reported its outcome. The call may stay open well after
+/// this, while files are copied or compressed, so the screen must stop being
+/// watched before it goes away.
+- (void)close:(UIViewController *)screen
+{
+  [self watchOf:screen].onGone = nil;
+  [screen dismissViewControllerAnimated:YES completion:nil];
 }
 
 #pragma mark - JS surface
@@ -138,7 +187,7 @@ RCT_EXPORT_MODULE()
   dispatch_async(dispatch_get_main_queue(), ^{
     PHPickerViewController *picker = [MPKGalleryPicker pickerForOptions:options];
     picker.delegate = self;
-    // The gallery is a sheet by default, and swiping it away is reported only here.
+    // The gallery is a sheet by default, and UIKit reports swiping it away only here.
     picker.presentationController.delegate = self;
     [self present:picker orFailWith:MPKErrorOthers];
   });
@@ -282,9 +331,7 @@ RCT_EXPORT_MODULE()
 
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results
 {
-  // The outcome is settled, so a swipe already under way must not cancel it.
-  picker.presentationController.delegate = nil;
-  [picker dismissViewControllerAnimated:YES completion:nil];
+  [self close:picker];
 
   // Unticking everything and tapping Add also lands here, indistinguishable
   // from Cancel, so nothing is reported as deselected in that case.
@@ -409,7 +456,7 @@ RCT_EXPORT_MODULE()
 /// UIKit does not call this for a dismissal made in code.
 - (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController
 {
-  [self finishWith:[MPKResults cancelled]];
+  [[self watchOf:presentationController.presentedViewController] fire];
 }
 
 #pragma mark - UIImagePickerControllerDelegate (camera)
@@ -417,7 +464,7 @@ RCT_EXPORT_MODULE()
 - (void)imagePickerController:(UIImagePickerController *)picker
     didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> *)info
 {
-  [picker dismissViewControllerAnimated:YES completion:nil];
+  [self close:picker];
 
   NSDictionary *options = self.pendingOptions ?: @{};
   NSURL *mediaURL = info[UIImagePickerControllerMediaURL];
@@ -509,7 +556,7 @@ RCT_EXPORT_MODULE()
 
 - (void)imagePickerControllerDidCancel:(UIImagePickerController *)picker
 {
-  [picker dismissViewControllerAnimated:YES completion:nil];
+  [self close:picker];
   [self finishWith:[MPKResults cancelled]];
 }
 
@@ -688,7 +735,7 @@ RCT_EXPORT_MODULE()
                   withRect:(CGRect)cropRect
                      angle:(NSInteger)angle
 {
-  [cropViewController dismissViewControllerAnimated:YES completion:nil];
+  [self close:cropViewController];
 
   NSDictionary *options = self.pendingOptions ?: @{};
   NSMutableDictionary *pending = self.pendingCropAsset;
@@ -771,7 +818,7 @@ RCT_EXPORT_MODULE()
 - (void)cropViewController:(TOCropViewController *)cropViewController
         didFinishCancelled:(BOOL)cancelled
 {
-  [cropViewController dismissViewControllerAnimated:YES completion:nil];
+  [self close:cropViewController];
   [self finishWith:[MPKResults cancelled]];
 }
 

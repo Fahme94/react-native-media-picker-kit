@@ -29,6 +29,9 @@
 - (void)pickMedia:(NSDictionary *)options
           resolve:(void (^)(id))resolve
            reject:(void (^)(NSString *, NSString *, NSError *))reject;
+- (void)cropImage:(NSDictionary *)options
+          resolve:(void (^)(id))resolve
+           reject:(void (^)(NSString *, NSString *, NSError *))reject;
 @end
 
 /// The helper classes, reached by name for the same reason as the module.
@@ -415,6 +418,117 @@
   XCTestExpectation *closed = [self expectationWithDescription:@"sheet closed"];
   [root dismissViewControllerAnimated:NO completion:^{ [closed fulfill]; }];
   [self waitForExpectations:@[closed] timeout:10];
+}
+
+#pragma mark - screens closed by the app
+
+/// Waits for the module to put a screen over `presenter` and finish animating it in.
+- (UIViewController *)screenOver:(UIViewController *)presenter
+{
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:10];
+  while ((presenter.presentedViewController == nil || presenter.presentedViewController.isBeingPresented)
+         && [deadline timeIntervalSinceNow] > 0) {
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+  }
+  return presenter.presentedViewController;
+}
+
+/// Each test leaves the app as it found it: a screen that is still closing would
+/// become the next test's presenter.
+- (void)waitUntilNothingIsOver:(UIViewController *)presenter
+{
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:10];
+  while (presenter.presentedViewController != nil && [deadline timeIntervalSinceNow] > 0) {
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+  }
+  XCTAssertNil(presenter.presentedViewController, @"a screen was left open");
+}
+
+- (UIViewController *)topViewController
+{
+  UIWindowScene *scene = (UIWindowScene *)UIApplication.sharedApplication.connectedScenes.anyObject;
+  UIViewController *top = scene.keyWindow.rootViewController;
+  while (top.presentedViewController != nil) top = top.presentedViewController;
+  return top;
+}
+
+/// Closing the screen under the gallery or the cropper takes it away without a
+/// word to any delegate. The call has to resolve as a cancel all the same, and
+/// leave the module free for the next one (#8).
+- (void)testClosingTheScreenUnderneathIsACancel
+{
+  self.continueAfterFailure = NO;
+  NSString *photo = [NSTemporaryDirectory() stringByAppendingPathComponent:@"underneath.jpg"];
+  [UIImageJPEGRepresentation([self imageOfSize:CGSizeMake(800, 600)], 0.9) writeToFile:photo atomically:YES];
+  UIViewController *root = [self topViewController];
+  id<MediaPickerProbe> module = [[NSClassFromString(@"MediaPicker") alloc] init];
+  void (^reject)(NSString *, NSString *, NSError *) = ^(NSString *a, NSString *b, NSError *e) {};
+
+  // Twice each: the second round only opens if the first one freed the module.
+  for (NSString *screen in @[@"gallery", @"cropper", @"gallery", @"cropper"]) {
+    UIViewController *sheet = [UIViewController new];
+    sheet.modalPresentationStyle = UIModalPresentationPageSheet;
+    XCTestExpectation *shown = [self expectationWithDescription:@"sheet presented"];
+    [root presentViewController:sheet animated:NO completion:^{ [shown fulfill]; }];
+    [self waitForExpectations:@[shown] timeout:10];
+
+    __block NSDictionary *result = nil;
+    XCTestExpectation *done = [self expectationWithDescription:@"call resolved"];
+    void (^resolve)(id) = ^(id r) { result = r; [done fulfill]; };
+    if ([screen isEqualToString:@"gallery"]) {
+      [module pickMedia:@{@"mediaType": @"photo", @"selectionLimit": @1} resolve:resolve reject:reject];
+    } else {
+      [module cropImage:@{@"path": photo} resolve:resolve reject:reject];
+    }
+    // The pool lets go of the screen, which the module has to see being freed.
+    @autoreleasepool {
+      XCTAssertNotNil([self screenOver:sheet], @"the %@ never opened: %@", screen, result);
+    }
+    XCTAssertNil(result, @"the %@ resolved while it was still open", screen);
+
+    [root dismissViewControllerAnimated:YES completion:nil];
+    [self waitForExpectations:@[done] timeout:10];
+    XCTAssertEqualObjects(result[@"didCancel"], @YES, @"%@: %@", screen, result);
+    XCTAssertNil(result[@"errorCode"]);
+    [self waitUntilNothingIsOver:root];
+  }
+}
+
+/// A screen that reported its outcome is freed while the files are still being
+/// processed. That is not a cancel: the asset still has to come back.
+- (void)testAScreenThatReportedIsNotACancelOnceItIsGone
+{
+  NSURL *recording = [self writeMovieOfSize:CGSizeMake(1280, 720) frames:300 fps:30];
+  unsigned long long src =
+      [[[NSFileManager defaultManager] attributesOfItemAtPath:recording.path error:nil] fileSize];
+  UIViewController *root = [self topViewController];
+  id<MediaPickerProbe> module = [[NSClassFromString(@"MediaPicker") alloc] init];
+
+  __block NSDictionary *result = nil;
+  __block __weak UIViewController *shown = nil;
+  __block BOOL goneFirst = NO;
+  XCTestExpectation *done = [self expectationWithDescription:@"call resolved"];
+  [module pickMedia:@{@"mediaType": @"video", @"selectionLimit": @1, @"maxVideoFileSize": @(src / 4)}
+            resolve:^(id r) { result = r; goneFirst = shown == nil; [done fulfill]; }
+             reject:^(NSString *a, NSString *b, NSError *e) {}];
+
+  // A PHPickerResult cannot be made by hand, so the clip arrives through the
+  // camera's delegate method. Both close the screen and process the file alike.
+  @autoreleasepool {
+    UIViewController *gallery = [self screenOver:root];
+    XCTAssertNotNil(gallery, @"the gallery never opened");
+    shown = gallery;
+    // Closes it at once, long before the clip is compressed.
+    [UIView setAnimationsEnabled:NO];
+    [module imagePickerController:(UIImagePickerController *)gallery didFinishPickingMediaWithInfo:@{
+      UIImagePickerControllerMediaType: UTTypeMovie.identifier,
+      UIImagePickerControllerMediaURL: recording}];
+  }
+  [self waitForExpectations:@[done] timeout:120];
+  [UIView setAnimationsEnabled:YES];
+  [self assertFileBackedAsset:[self onlyAssetOf:result]];
+  XCTAssertTrue(goneFirst, @"the call resolved before the gallery was freed, so this proved nothing");
+  [self waitUntilNothingIsOver:root];
 }
 
 #pragma mark - compression
