@@ -363,6 +363,60 @@
   }
 }
 
+/// A sheet that opened the cropper must still have its content once the cropper
+/// closes. The cropper's own transition took the sheet's view with it (#4),
+/// while the sheet stayed presented and the promise resolved as usual.
+- (void)testASheetKeepsItsContentAfterTheCropperCloses
+{
+  UIWindowScene *scene = (UIWindowScene *)UIApplication.sharedApplication.connectedScenes.anyObject;
+  UIViewController *root = scene.keyWindow.rootViewController;
+  XCTAssertNotNil(root, @"the host app has no root view controller");
+  while (root.presentedViewController != nil) root = root.presentedViewController;
+
+  UIViewController *sheet = [UIViewController new];
+  sheet.modalPresentationStyle = UIModalPresentationPageSheet;
+  XCTestExpectation *shown = [self expectationWithDescription:@"sheet presented"];
+  [root presentViewController:sheet animated:NO completion:^{ [shown fulfill]; }];
+  [self waitForExpectations:@[shown] timeout:10];
+
+  XCTestExpectation *done = [self expectationWithDescription:@"crop resolved"];
+  id<MediaPickerProbe> module = [self moduleWithOptions:@{@"cropping": @YES} onResult:^(NSDictionary *r) {
+    [done fulfill];
+  }];
+  [module imagePickerController:[UIImagePickerController new] didFinishPickingMediaWithInfo:@{
+    UIImagePickerControllerMediaType: UTTypeImage.identifier,
+    UIImagePickerControllerOriginalImage: [self imageOfSize:CGSizeMake(1200, 900)]}];
+
+  // A cropper that is still animating in cannot be dismissed, so wait for that to end too.
+  Class cropperClass = NSClassFromString(@"TOCropViewController");
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:10];
+  while ((![sheet.presentedViewController isKindOfClass:cropperClass] || sheet.presentedViewController.isBeingPresented)
+         && [deadline timeIntervalSinceNow] > 0) {
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+  }
+  UIViewController *cropper = sheet.presentedViewController;
+  XCTAssertTrue([cropper isKindOfClass:cropperClass], @"the cropper never opened over the sheet");
+  if (![cropper isKindOfClass:cropperClass]) return;
+
+  [module cropViewController:cropper
+              didCropToImage:[self imageOfSize:CGSizeMake(600, 600)]
+                    withRect:CGRectMake(0, 0, 600, 600)
+                       angle:0];
+  [self waitForExpectations:@[done] timeout:60];
+
+  deadline = [NSDate dateWithTimeIntervalSinceNow:10];
+  while (sheet.presentedViewController != nil && [deadline timeIntervalSinceNow] > 0) {
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+  }
+  XCTAssertNil(sheet.presentedViewController, @"the cropper never closed");
+  XCTAssertEqual(root.presentedViewController, sheet, @"the sheet closed with the cropper");
+  XCTAssertNotNil(sheet.view.window, @"the sheet was left blank");
+
+  XCTestExpectation *closed = [self expectationWithDescription:@"sheet closed"];
+  [root dismissViewControllerAnimated:NO completion:^{ [closed fulfill]; }];
+  [self waitForExpectations:@[closed] timeout:10];
+}
+
 #pragma mark - compression
 
 /// The point of a byte budget is that the file really is under it, so these
