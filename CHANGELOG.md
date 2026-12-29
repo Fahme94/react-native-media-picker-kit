@@ -21,6 +21,9 @@ and error codes only change in a major version.
 - iOS: closing the crop screen left the screen under it blank when that screen was a sheet, such as
   `presentation: 'modal'` in React Navigation. The crop screen now slides up and down instead of cross-fading.
   ([#4](https://github.com/Fahme94/react-native-media-picker-kit/issues/4))
+- iOS: swiping the gallery down to close it left the promise pending, and every later call resolved with
+  `picker_busy` until the app was restarted. The swipe is now a cancel, like the Cancel button.
+  ([#7](https://github.com/Fahme94/react-native-media-picker-kit/issues/7))
 
 ## [1.0.2] - 2026-12-21
 
