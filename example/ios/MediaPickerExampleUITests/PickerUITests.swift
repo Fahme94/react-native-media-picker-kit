@@ -171,6 +171,40 @@ final class PickerUITests: XCTestCase {
                   "originalPath should be the path that was cropped")
   }
 
+  /// Swiping the gallery away has to resolve as a cancel and free the module for
+  /// the next pick (#7). A swipe that is let go early leaves the call open.
+  func test12SwipingTheGalleryAwayIsACancel() throws {
+    tap("Photo")
+    let cell = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
+    XCTAssertTrue(cell.waitForExistence(timeout: 30), "the gallery never opened")
+    sleep(1)
+
+    dragGallery(to: 0.2)
+    XCTAssertNil(resultText(containing: "\"didCancel\"", timeout: 2), "a swipe let go early settled the call")
+    XCTAssertTrue(cell.exists, "a swipe let go early closed the gallery")
+
+    dragGallery(to: 0.95)
+    let cancelled = resultText(containing: "\"didCancel\"", timeout: 10)
+    report("swipe-away", cancelled)
+    XCTAssertEqual(resultObject(in: cancelled)?["didCancel"] as? Bool, true, "the swipe never settled the call")
+
+    tap("Photo")
+    tapPickerCell(0)
+    let picked = nextResult(after: cancelled, containing: "\"didCancel\"")
+    report("pick-after-swipe", picked)
+    XCTAssertEqual(originalPaths(in: picked).count, 1, "the module did not recover from the swipe")
+  }
+
+  /// Drags the gallery's sheet by its top edge, holding at the end so that the
+  /// distance decides whether it closes and not the speed.
+  private func dragGallery(to y: CGFloat) {
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.085))
+      .press(forDuration: 0.05,
+             thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)),
+             withVelocity: .default,
+             thenHoldForDuration: 0.3)
+  }
+
   /// PHPicker loads a multi-selection concurrently, so this proves the assets
   /// still come back in the order the user tapped them. Each cell's identifier is
   /// learned from a single pick first, then the three are multi-picked out of

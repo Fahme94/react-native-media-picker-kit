@@ -16,6 +16,7 @@
 /// MPKImageProcessing and MPKVideoProcessing.
 @interface MediaPicker () <PHPickerViewControllerDelegate,
                            TOCropViewControllerDelegate,
+                           UIAdaptivePresentationControllerDelegate,
                            UIImagePickerControllerDelegate,
                            UINavigationControllerDelegate>
 /// Claimed on the JS thread and finished on whichever queue the call's last
@@ -137,6 +138,8 @@ RCT_EXPORT_MODULE()
   dispatch_async(dispatch_get_main_queue(), ^{
     PHPickerViewController *picker = [MPKGalleryPicker pickerForOptions:options];
     picker.delegate = self;
+    // The gallery is a sheet by default, and swiping it away is reported only here.
+    picker.presentationController.delegate = self;
     [self present:picker orFailWith:MPKErrorOthers];
   });
 }
@@ -279,6 +282,8 @@ RCT_EXPORT_MODULE()
 
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results
 {
+  // The outcome is settled, so a swipe already under way must not cancel it.
+  picker.presentationController.delegate = nil;
   [picker dismissViewControllerAnimated:YES completion:nil];
 
   // Unticking everything and tapping Add also lands here, indistinguishable
@@ -396,6 +401,15 @@ RCT_EXPORT_MODULE()
     }
     completion(asset, nil, nil);
   }];
+}
+
+#pragma mark - UIAdaptivePresentationControllerDelegate
+
+/// The user swiped the gallery away, which never reaches picker:didFinishPicking:.
+/// UIKit does not call this for a dismissal made in code.
+- (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController
+{
+  [self finishWith:[MPKResults cancelled]];
 }
 
 #pragma mark - UIImagePickerControllerDelegate (camera)
