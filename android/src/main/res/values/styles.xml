@@ -1,0 +1,4 @@
+<resources>
+  <!-- The default crop screen. See values-v35 for Android 15 and later. -->
+  <style name="Theme.MediaPicker.Cropper" parent="Theme.AppCompat.DayNight.DarkActionBar" />
+</resources>

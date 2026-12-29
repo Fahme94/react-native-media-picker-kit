@@ -18,6 +18,9 @@ and error codes only change in a major version.
 - Android: the rotate and flip icons were invisible on the crop screen by default, because
   `cropperActiveWidgetColor` and `cropperToolbarColor` were both `'#424242'`. The first is now `'#FFFFFF'`.
   ([#3](https://github.com/Fahme94/react-native-media-picker-kit/issues/3))
+- Android 15+: the status bar icons were white on the default crop screen's white background, in light and dark
+  mode alike. They are now dark.
+  ([#9](https://github.com/Fahme94/react-native-media-picker-kit/issues/9))
 - iOS: closing the crop screen left the screen under it blank when that screen was a sheet, such as
   `presentation: 'modal'` in React Navigation. The crop screen now slides up and down instead of cross-fading.
   ([#4](https://github.com/Fahme94/react-native-media-picker-kit/issues/4))
