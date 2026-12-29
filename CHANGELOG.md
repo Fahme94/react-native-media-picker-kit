@@ -4,6 +4,14 @@ All notable changes to this package. The format follows [Keep a Changelog](https
 and from 1.0.0 the package follows [Semantic Versioning](https://semver.org/): option names, result fields
 and error codes only change in a major version.
 
+## [Unreleased]
+
+### Fixed
+
+- iOS: closing the crop screen left the screen under it blank when that screen was a sheet, such as
+  `presentation: 'modal'` in React Navigation. The crop screen now slides up and down instead of cross-fading.
+  ([#4](https://github.com/Fahme94/react-native-media-picker-kit/issues/4))
+
 ## [1.0.2] - 2026-12-21
 
 ### Fixed

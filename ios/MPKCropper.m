@@ -19,6 +19,9 @@
   cropper.doneButtonTitle = options[@"cropperChooseText"];
   cropper.cancelButtonTitle = options[@"cropperCancelText"];
   cropper.aspectRatioPickerButtonHidden = YES;
+  // The cropper's own cross-dissolve moves the presenting view into the transition's container when it closes.
+  // A sheet never gets its view back and is left blank. With this style the system's transition runs instead.
+  cropper.modalTransitionStyle = UIModalTransitionStyleCoverVertical;
 
   if (cropWidth > 0 && cropHeight > 0) {
     cropper.customAspectRatio = CGSizeMake(cropWidth, cropHeight);
