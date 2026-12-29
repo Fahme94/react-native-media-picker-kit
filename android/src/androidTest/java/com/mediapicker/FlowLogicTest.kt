@@ -10,6 +10,8 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.canhub.cropper.CropImage
+import com.canhub.cropper.CropImageOptions
 import com.facebook.react.bridge.JavaOnlyArray
 import com.facebook.react.bridge.JavaOnlyMap
 import org.junit.After
@@ -309,5 +311,48 @@ class FlowLogicTest {
     assertEquals("video/mp4", MediaFiles.mimeForPath("clip.mp4"))
     assertEquals("application/octet-stream", MediaFiles.mimeForPath("notes"))
     assertNotNull(MediaFiles.mimeForPath("x.heic"))
+  }
+
+  // --- the crop screen ------------------------------------------------------
+
+  private fun cropIntent(vararg pairs: Pair<String, Any?>) =
+    Cropper(context).intent(Uri.parse("file:///a.jpg"), options(*pairs))
+
+  @Suppress("DEPRECATION")
+  private fun Intent.cropOptions() = getBundleExtra(CropImage.CROP_IMAGE_EXTRA_BUNDLE)!!
+    .getParcelable<CropImageOptions>(CropImage.CROP_IMAGE_EXTRA_OPTIONS)!!
+
+  @Test
+  fun theAccentOnlyTintsTheIconsByDefault() {
+    val intent = cropIntent(
+      "cropperTheme" to "system",
+      "cropperToolbarColor" to "#424242",
+      "cropperActiveWidgetColor" to "#0B6E69",
+    )
+
+    assertEquals("com.canhub.cropper.CropImageActivity", intent.component?.className)
+    with(intent.cropOptions()) {
+      assertEquals(Color.parseColor("#0B6E69"), activityMenuIconColor)
+      assertNull(activityMenuTextColor)
+      assertEquals(Color.WHITE, borderCornerColor)
+    }
+  }
+
+  @Test
+  fun theDarkThemeOpensItsOwnScreenAndTintsItWithTheAccent() {
+    val intent = cropIntent(
+      "cropperTheme" to "dark",
+      "cropperToolbarColor" to "#111111",
+      "cropperActiveWidgetColor" to "#0B6E69",
+    )
+    val accent = Color.parseColor("#0B6E69")
+
+    assertEquals(DarkCropImageActivity::class.java.name, intent.component?.className)
+    with(intent.cropOptions()) {
+      assertEquals(Color.BLACK, activityBackgroundColor)
+      assertEquals(Color.parseColor("#111111"), toolbarColor)
+      assertEquals(Color.WHITE, toolbarTitleColor)
+      assertEquals(listOf(accent, accent, accent, accent), listOf(activityMenuIconColor, activityMenuTextColor, borderCornerColor, progressBarColor))
+    }
   }
 }

@@ -8,6 +8,7 @@ import {
   cleanTempFiles,
   compressMedia,
   cropImage,
+  CropperTheme,
   MediaType,
   pickMedia,
   VideoQuality,
@@ -197,6 +198,42 @@ describe('captureMedia', () => {
   });
 });
 
+describe('cropperTheme', () => {
+  it('defaults to the system theme, with icons that show on the toolbar', async () => {
+    await pickMedia({ cropping: true });
+
+    expect(sent(native.pickMedia)).toMatchObject({
+      cropperTheme: 'system',
+      cropperToolbarColor: '#424242',
+      cropperActiveWidgetColor: '#FFFFFF',
+    });
+  });
+
+  it('defaults to a black toolbar with the dark theme', async () => {
+    await cropImage('file:///a.jpg', { cropperTheme: CropperTheme.dark });
+
+    expect(sent(native.cropImage)).toMatchObject({
+      cropperTheme: 'dark',
+      cropperToolbarColor: '#000000',
+      cropperActiveWidgetColor: '#FFFFFF',
+    });
+  });
+
+  it('lets the caller override the dark colours one by one', async () => {
+    await pickMedia({
+      cropping: true,
+      cropperTheme: 'dark',
+      cropperToolbarColor: undefined,
+      cropperActiveWidgetColor: '#0B6E69',
+    });
+
+    expect(sent(native.pickMedia)).toMatchObject({
+      cropperToolbarColor: '#000000',
+      cropperActiveWidgetColor: '#0B6E69',
+    });
+  });
+});
+
 describe('cropImage', () => {
   it('requires a path', async () => {
     await expect(cropImage('')).resolves.toMatchObject({
@@ -305,6 +342,7 @@ describe('constants', () => {
     expect(MediaType).toEqual({ photo: 'photo', video: 'video', mixed: 'mixed' });
     expect(CameraType).toEqual({ back: 'back', front: 'front' });
     expect(VideoQuality).toEqual({ low: 'low', high: 'high' });
+    expect(CropperTheme).toEqual({ system: 'system', dark: 'dark' });
   });
 });
 
