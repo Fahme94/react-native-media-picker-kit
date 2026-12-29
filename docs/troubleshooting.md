@@ -75,6 +75,23 @@ Expected. An iOS simulator renders a camera UI but has no capture pipeline behin
 movie support at all, so `captureMedia({ mediaType: 'video' })` resolves with `camera_unavailable`
 rather than hanging. Test camera capture on a physical device.
 
+## iOS: the picker closes as soon as it opens
+
+The screen it was opened from is closing, and takes the picker with it. The call resolves with
+`didCancel: true` although the user cancelled nothing. It usually happens with a "Camera or gallery?" sheet
+built on React Native's `Modal`.
+
+Some React Native versions, 0.79 and 0.86 among them, then also leave an empty modal on screen that covers
+the app. That comes from `Modal` itself, which closes only the picker on top of it.
+
+Both are avoided by waiting until the modal is gone before opening the picker:
+
+```tsx
+<Modal visible={open} onDismiss={() => pickMedia({ mediaType: 'photo' })}>
+```
+
+`onDismiss` is iOS only. On Android, open the picker right after hiding the modal.
+
 ## The promise never settles
 
 It should not be possible — every path resolves, including cancels and errors. If you hit one,
