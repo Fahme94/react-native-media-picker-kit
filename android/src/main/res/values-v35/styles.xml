@@ -1,0 +1,12 @@
+<resources>
+  <!--
+    From Android 15 an app that targets SDK 35 is drawn behind the status bar. The
+    default crop screen is white there in light and dark mode alike, so the light
+    icons that suit its dark toolbar cannot be seen. The bar colour is for apps with
+    a lower target, whose status bar would otherwise stay black under dark icons.
+  -->
+  <style name="Theme.MediaPicker.Cropper" parent="Theme.AppCompat.DayNight.DarkActionBar">
+    <item name="android:statusBarColor">@android:color/white</item>
+    <item name="android:windowLightStatusBar">true</item>
+  </style>
+</resources>

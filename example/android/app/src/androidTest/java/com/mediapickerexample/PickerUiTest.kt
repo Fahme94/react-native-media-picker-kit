@@ -2,6 +2,7 @@ package com.mediapickerexample
 
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.ext.SdkExtensions
@@ -279,6 +280,45 @@ class PickerUiTest {
     val asset = nextResult("Photo + dark crop").onlyAsset()
     assertFileBacked(asset)
     assertNotNull("no cropRect: $asset", asset.optJSONObject("cropRect"))
+  }
+
+  /**
+   * Android 15+ draws the crop screen behind the status bar, so icons coloured for
+   * its toolbar can vanish into its background (#9). Read off the screen itself: a
+   * bar with icons that can be seen has both light and dark pixels.
+   */
+  @Test
+  fun theStatusBarIsReadableOverTheCropper() {
+    val before = device.executeShellCommand("cmd uimode night").substringAfter(':').trim()
+    try {
+      for (label in listOf("Photo + crop 1:1", "Photo + dark crop")) {
+        tap(label)
+        pickCell(0)
+        for (night in listOf("no", "yes")) {
+          device.executeShellCommand("cmd uimode night $night") // reopens the crop screen in place
+          Thread.sleep(2_000) // and lets the icons fade to their colour
+          assertNotNull("cropper never appeared", waitFor(By.text(Pattern.compile("(?i)choose"))))
+          val contrast = statusBarContrast()
+          assertTrue("$label, night $night: status bar contrast is $contrast", contrast > 0.5f)
+        }
+        device.pressBack()
+        nextResult(label)
+      }
+    } finally {
+      device.executeShellCommand("cmd uimode night $before")
+    }
+  }
+
+  /** Between the lightest and the darkest pixel of the status bar, 0 to 1. */
+  private fun statusBarContrast(): Float {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val resources = instrumentation.targetContext.resources
+    val height = resources.getDimensionPixelSize(resources.getIdentifier("status_bar_height", "dimen", "android"))
+    val screen = instrumentation.uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+    val pixels = IntArray(screen.width * height)
+    screen.getPixels(pixels, 0, screen.width, 0, 0, screen.width, height)
+    val luminance = pixels.map { Color.luminance(it) }
+    return luminance.max() - luminance.min()
   }
 
   @Test
