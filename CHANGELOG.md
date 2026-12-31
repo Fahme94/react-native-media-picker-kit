@@ -59,7 +59,7 @@ and error codes only change in a major version.
 - iOS: GIFs are left alone, as documented and as on Android. They were converted to a still JPEG.
 - iOS: a PNG resized with `forceJpg: false` stays a PNG, as on Android.
 - A picked file that is not a readable image resolves with `cannot_process_asset` instead of an asset without a
-  size, unless `forceJpg` is `false`.
+  size, unless `forceJpg` is `false`. An empty file always does, a video included.
 - `cropImage` checks its options like every other call, so `quality: 5` is `invalid_options`.
 - The copy a photo was cropped from is removed after the crop, and after a cancelled one.
 

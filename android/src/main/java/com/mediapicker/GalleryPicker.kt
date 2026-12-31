@@ -143,6 +143,10 @@ internal class GalleryPicker(private val context: Context) {
     val extension = MediaFiles.extensionFor(mime)
     val name = MediaFiles.displayName(context, uri, "media.$extension")
     val file = MediaFiles.copyToCache(context, uri, extension)
+    if (file.length() == 0L) {
+      file.delete()
+      throw IllegalStateException("The selected file is empty")
+    }
     return ImageProcessing.process(context, file, mime, name, options)
   }
 }

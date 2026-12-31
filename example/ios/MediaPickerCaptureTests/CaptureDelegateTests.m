@@ -1245,6 +1245,18 @@
   XCTAssertEqualObjects([self pick:@[broken] options:@{}][@"errorCode"], @"cannot_process_asset");
 }
 
+/// iOS can say a load finished and still hand over a file with nothing in it.
+- (void)testAnEmptyFileIsAnError
+{
+  NSString *photo = [self galleryPath:@"empty.jpg"];
+  NSString *clip = [self galleryPath:@"empty.mov"];
+  for (NSString *path in @[photo, clip]) XCTAssertTrue([[NSData data] writeToFile:path atomically:YES]);
+
+  XCTAssertEqualObjects([self pick:@[photo] options:@{}][@"errorCode"], @"cannot_process_asset");
+  XCTAssertEqualObjects([self pick:@[photo] options:@{@"forceJpg": @NO}][@"errorCode"], @"cannot_process_asset");
+  XCTAssertEqualObjects([self pick:@[clip] options:@{@"mediaType": @"video"}][@"errorCode"], @"cannot_process_asset");
+}
+
 - (void)testPicksComeBackInTheOrderTheyWerePicked
 {
   NSMutableArray *paths = [NSMutableArray array];

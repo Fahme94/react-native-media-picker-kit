@@ -261,6 +261,16 @@ class ModuleTest {
     assertEquals("cannot_process_asset", pick(broken).getStringOrNull("errorCode"))
   }
 
+  @Test
+  fun anEmptyFileIsAnError() {
+    val photo = File(shared, "empty.jpg").apply { writeBytes(ByteArray(0)) }
+    val clip = File(shared, "empty.mp4").apply { writeBytes(ByteArray(0)) }
+
+    assertEquals("cannot_process_asset", pick(photo).getStringOrNull("errorCode"))
+    assertEquals("cannot_process_asset", pick(photo, options("forceJpg" to false)).getStringOrNull("errorCode"))
+    assertEquals("cannot_process_asset", pick(clip, options("mediaType" to "video")).getStringOrNull("errorCode"))
+  }
+
   /** Running out of memory is not an Exception, and nothing else would keep it from closing the app. */
   @Test
   fun aPhotoTooLargeForTheAppsMemoryIsAnErrorNotACrash() {
