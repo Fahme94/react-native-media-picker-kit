@@ -88,7 +88,8 @@ xcodebuild test -workspace MediaPickerExample.xcworkspace -scheme MediaPickerExa
 ```
 
 - **`MediaPickerExampleUITests`** — XCUITests that drive the real PHPicker, camera and cropper, picking from
-  the sample photos every simulator ships with.
+  the sample photos every simulator ships with. The first test waits until iOS can supply those photos, which
+  can take about a minute on a simulator that has just started.
 - **`MediaPickerCaptureTests`** — unit tests hosted by the app. A simulator renders a camera but has no
   capture pipeline behind it, so its shutter never fires the delegate and everything the module does *after*
   a shot is unreachable from a UI test. These call that delegate directly with the same info dictionaries

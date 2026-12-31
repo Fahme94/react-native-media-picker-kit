@@ -6,9 +6,20 @@ import XCTest
 final class PickerUITests: XCTestCase {
   var app: XCUIApplication!
 
+  private static var waitedForPhotos = false
+
   override func setUpWithError() throws {
     continueAfterFailure = false
     app = XCUIApplication()
+    launch()
+    if !Self.waitedForPhotos {
+      Self.waitedForPhotos = true
+      waitForPhotos()
+      launch() // so that no test finds this pick's result on screen
+    }
+  }
+
+  private func launch() {
     app.launch()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60))
     // The module registers at import time, so this text only appears if the
@@ -27,6 +38,29 @@ final class PickerUITests: XCTestCase {
   }
 
   // MARK: - helpers
+
+  /// A simulator that has just started can open the gallery before iOS has
+  /// registered the service its photos come from, and a pick made then gets a
+  /// file that cannot be read. On iOS 18.5 in CI the service came 43 seconds after
+  /// the pick. Only that error is waited out: anything else is left for the tests
+  /// to report.
+  private func waitForPhotos() {
+    let start = Date()
+    var picks = 0
+    while Date().timeIntervalSince(start) < 180 {
+      tap("Photo")
+      tapPickerCell(0)
+      picks += 1
+      let result = resultObject(in: resultText(containing: "\"didCancel\"", timeout: 45))
+      guard let result, result["errorCode"] as? String == "cannot_process_asset" else {
+        print("PHOTOS: ready after \(Int(Date().timeIntervalSince(start))) s and \(picks) pick(s)")
+        return
+      }
+      print("PHOTOS: not ready, \(result["errorMessage"] ?? "no message")")
+      sleep(5)
+    }
+    XCTFail("iOS still gave no readable photo after \(picks) picks in 3 minutes")
+  }
 
   /// React Native renders touchables as generic accessibility containers rather
   /// than buttons, so fall through the element types until one matches.
