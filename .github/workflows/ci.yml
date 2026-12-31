@@ -98,9 +98,15 @@ jobs:
             example/android/logcat.txt
 
   ios:
-    name: iOS capture and UI tests
+    name: iOS ${{ matrix.ios }} capture and UI tests
     runs-on: macos-15
     timeout-minutes: 60
+    # Named versions, because a destination without one runs on the newest
+    # simulator the image has.
+    strategy:
+      fail-fast: false
+      matrix:
+        ios: ['18.5', '26.2']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -124,12 +130,12 @@ jobs:
       - name: Make sure the simulator exists
         run: |
           has_simulator() {
-            xcodebuild -showdestinations -workspace MediaPickerExample.xcworkspace -scheme MediaPickerExample | grep -q 'name:iPhone 16 Pro }'
+            xcodebuild -showdestinations -workspace MediaPickerExample.xcworkspace -scheme MediaPickerExample | grep -q 'OS:${{ matrix.ios }}, name:iPhone 16 Pro }'
           }
           if ! has_simulator; then
             sudo killall -9 com.apple.CoreSimulator.CoreSimulatorService || true
             xcrun simctl list devices available
-            has_simulator || { echo "::error::iPhone 16 Pro simulator still unavailable"; exit 1; }
+            has_simulator || { echo "::error::iPhone 16 Pro simulator with iOS ${{ matrix.ios }} still unavailable"; exit 1; }
           fi
         working-directory: example/ios
       # The capture tests drive the native delegates with media they generate
@@ -139,7 +145,7 @@ jobs:
           xcodebuild test \
             -workspace MediaPickerExample.xcworkspace \
             -scheme MediaPickerExample \
-            -destination 'platform=iOS Simulator,name=iPhone 16 Pro' \
+            -destination 'platform=iOS Simulator,OS=${{ matrix.ios }},name=iPhone 16 Pro' \
             -only-testing:MediaPickerCaptureTests \
             CODE_SIGNING_ALLOWED=NO
         working-directory: example/ios
@@ -152,7 +158,7 @@ jobs:
             -workspace MediaPickerExample.xcworkspace \
             -scheme MediaPickerExample \
             -configuration Release \
-            -destination 'platform=iOS Simulator,name=iPhone 16 Pro' \
+            -destination 'platform=iOS Simulator,OS=${{ matrix.ios }},name=iPhone 16 Pro' \
             -only-testing:MediaPickerExampleUITests \
             CODE_SIGNING_ALLOWED=NO
         working-directory: example/ios

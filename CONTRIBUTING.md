@@ -230,7 +230,7 @@ native sources, the podspec and the Expo plugin are published. `src` has to ship
 codegen reads the TurboModule spec out of it when the consuming app builds. `prepare` runs `bob build`,
 which npm invokes before packing, so a stale `lib` can't be published.
 
-1. Merge to `main` and wait for CI to pass on all three jobs.
+1. Merge to `main` and wait for every CI job to pass.
 2. Set `version` in `package.json`, and in `CHANGELOG.md` replace `Unreleased` with the date and point the
    version's compare link at the new tag.
 3. Point the README's GIFs at `main`. npm shows the README but not `docs/`, so relative image paths break
