@@ -11,8 +11,9 @@ NS_ASSUME_NONNULL_BEGIN
                          options:(NSDictionary *)options
                             mime:(NSString *_Nonnull *_Nonnull)mime;
 
-/// Re-encode until the file fits. Returns the original when it already fits or
-/// is under `minBytes`, nil when even the smallest acceptable encode overflows.
+/// Re-encode until the file fits. Returns the original when it already fits, is
+/// under `minBytes` or is a GIF, nil when even the smallest acceptable encode
+/// overflows. The original is left in place.
 + (nullable NSString *)compressImageAtPath:(NSString *)path
                                 toMaxBytes:(unsigned long long)maxBytes
                                   minBytes:(unsigned long long)minBytes;
@@ -23,6 +24,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// where the caller asked for a specific output size.
 + (UIImage *)image:(UIImage *)image resizedExactlyToWidth:(CGFloat)width height:(CGFloat)height;
 
+/// Upright size, with the EXIF rotation applied. Zero for a file that cannot be
+/// read as an image.
 + (CGSize)dimensionsAtPath:(NSString *)path;
 + (nullable NSDictionary *)exifAtPath:(NSString *)path;
 

@@ -8,7 +8,7 @@ on iOS and still nothing on Android.
 | Pick from gallery | Nothing | Nothing |
 | Capture photo / video | Nothing | `NSCameraUsageDescription` |
 | Capture video with audio | Nothing | `NSCameraUsageDescription` + `NSMicrophoneUsageDescription` |
-| `includeExtra: true` | Nothing | `NSPhotoLibraryUsageDescription` |
+| `includeExtra`, `preselected` | Nothing | Nothing |
 
 ## Android — why there are genuinely none
 
@@ -51,7 +51,7 @@ Add these to `Info.plist`, or let the [Expo config plugin](expo.md) write them.
 | --- | --- |
 | `NSCameraUsageDescription` | **Required for `captureMedia`.** iOS terminates the app the moment the camera is presented without it, and no native module can supply it at runtime. |
 | `NSMicrophoneUsageDescription` | Recording video with audio. |
-| `NSPhotoLibraryUsageDescription` | Only when `includeExtra: true`, which opens the picker against the photo library to read asset identifiers. A plain pick needs no permission at all. |
+| `NSPhotoLibraryUsageDescription` | Not needed at runtime, `includeExtra` and `preselected` included, and the user is never prompted. App Store Connect may still ask for it (ITMS-90683), because it checks which APIs a binary refers to and the picker is opened against the photo library. The Expo plugin writes it for that reason. |
 
 ```xml
 <key>NSCameraUsageDescription</key>

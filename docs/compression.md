@@ -76,8 +76,10 @@ An encoder treats an average bitrate as something to hover around rather than a 
 frames and container overhead do not scale down with it — on a short clip, asking for exactly the
 budget measured about 25% over. So the request aims deliberately under the limit, and if the result
 still overshoots it is encoded once more against a budget corrected by how far the first pass
-actually missed. Two passes is the maximum, and the output usually lands a little under what you
-asked for rather than exactly on it.
+actually missed. The output usually lands a little under what you asked for rather than exactly on it.
+
+Two passes is the maximum on iOS and four on Android. Android 12 and later keep an encoder above a
+minimum quality, so on a very detailed clip only the smaller frame of each pass brings the size down.
 
 Rotation is preserved as metadata rather than baked in by re-rendering, and the output is written
 with its `moov` atom at the front, so an upload can begin streaming before the whole file arrives.
@@ -144,8 +146,8 @@ sub.remove();
 Images do not report: they finish too quickly for a bar to mean anything, so a call that compresses
 no video emits nothing at all.
 
-`progress` never goes backwards, including when the correction pass runs — the first encode owns `0`
-to `0.85` of the range and the correction finishes it, rather than restarting at zero. Events are
+`progress` never goes backwards, including when a correction pass runs — the first encode owns `0`
+to `0.85` of the range and the corrections finish it, rather than restarting at zero. Events are
 throttled to whole percents, because the underlying encoders report far more often than any UI can
 use and every event costs a bridge crossing.
 
@@ -178,8 +180,8 @@ The call still resolves: you get the asset **uncompressed and over its budget**,
 `asset.compressionSkipped` set to `'cancelled'`. Nothing is left half-written, and during a
 multi-select it stops the clip being worked on and everything queued behind it.
 
-`compressionSkipped` is how you tell apart the three ways a file can come back over budget —
-`'cancelled'`, `'below_minimum'`, or absent, which means the budget was met.
+`compressionSkipped` says why a file came back over its budget: `'cancelled'` or `'below_minimum'`.
+Absent means the budget was met, except for a GIF, which is [never compressed](#what-is-left-alone).
 
 ## When the budget cannot be met
 
@@ -188,6 +190,9 @@ When compression is *attempted* and cannot reach the budget, the call resolves w
 only happens with budgets far below what the format can represent: for video, anything under roughly
 the 120 kbps floor for the clip's own length, so a ten-second clip cannot go much below 150 KB
 however hard it is squeezed.
+
+A phone whose video encoder fails part-way through a clip gives the same `compress_failed`. On Android the call
+waits for 30 seconds without progress before it gives up on a stalled encoder.
 
 **This is not the same as being skipped.** A file below `minimumFileSizeForCompress` is never
 attempted, so it resolves *successfully* while still over budget. The two outcomes look different to
@@ -208,8 +213,8 @@ Only the last one shows up in `errorCode`. If an over-budget upload is a problem
 | | |
 | --- | --- |
 | Files already under budget | Returned untouched, no re-encode |
-| Animated GIFs on Android | Skipped — re-encoding would flatten them to a single frame. Note that with the default `forceJpg: true` a GIF is already converted to JPEG on iOS before compression is reached |
-| Files you pass to `compressMedia` | Never deleted. The library only removes files from its own cache directory, so passing a path of your own is safe |
+| GIFs | Never compressed — re-encoding would flatten them to a single frame. One that is over its budget comes back over it, without a `compressionSkipped` |
+| Files you pass to `compressMedia` | Never deleted, an asset from an earlier pick included. [Clean it up](temp-files.md) yourself when you no longer need it |
 
 ## Platform notes
 

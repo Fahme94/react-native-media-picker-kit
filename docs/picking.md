@@ -81,7 +81,7 @@ Files stay in the cache until you remove them. See [Temp files](temp-files.md).
 | | iOS | Android |
 |---|---|---|
 | Picker | `PHPickerViewController` (iOS 14+) | System photo picker; the document picker on devices without it |
-| Unlimited (`selectionLimit: 0`) | No cap | Capped at 100 by the photo picker |
+| Most items in one pick | No cap | 100, the photo picker's own limit. `0` and anything larger mean 100 |
 | `restrictMimeTypes` | Ignored | Narrows the document picker fallback, e.g. `['image/jpeg']` |
 | `presentationStyle` | `pageSheet`, `fullScreen` and the other `UIModalPresentationStyle`s | Ignored |
 | Video container | Always MP4: a QuickTime `.mov` is rewrapped without re-encoding | As the file is |

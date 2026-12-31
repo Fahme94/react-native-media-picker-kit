@@ -24,7 +24,10 @@ static NSString *const kTempDirName = @"rn_media_picker";
 
 + (NSString *)pathFromURI:(NSString *)uri
 {
-  return [uri hasPrefix:@"file://"] ? [[NSURL URLWithString:uri] path] : uri;
+  if (![uri hasPrefix:@"file://"]) return uri;
+  NSString *literal = [uri substringFromIndex:@"file://".length];
+  if ([[NSFileManager defaultManager] fileExistsAtPath:literal]) return literal;
+  return [[NSURL URLWithString:uri] path] ?: literal;
 }
 
 /// Resolved before comparing, so neither `rn_media_picker/../../Documents/x`

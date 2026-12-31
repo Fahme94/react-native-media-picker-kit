@@ -213,7 +213,7 @@ which is only ever non-empty for a `pickMedia` call with `preselected`
 | `timestamp` | `string?` | With `includeExtra`. **Android only** — epoch milliseconds as a string. |
 | `originalPath` | `string?` | Android: the source `content://`. iOS: the PHAsset identifier for gallery picks. The value to pass back in `preselected`. |
 | `cropRect` | `object?` | `{ x, y, width, height }`, present when the asset was cropped. |
-| `compressionSkipped` | `'below_minimum' \| 'cancelled'` | Present **only** when the file is over its budget, saying why. `'below_minimum'` is common, not an edge case: the 10 MB floor is on by default. Absent means the budget was met, or none was asked for. |
+| `compressionSkipped` | `'below_minimum' \| 'cancelled'` | Present **only** when the file is over its budget, saying why. `'below_minimum'` is common, not an edge case: the 10 MB floor is on by default. Absent means the budget was met, or none was asked for, or the file is a GIF, which is never compressed. |
 
 Uploading one:
 
@@ -236,7 +236,7 @@ body.append('file', {
 | `camera_unavailable` | No camera, or this camera cannot record video. |
 | `cannot_process_asset` | The file could not be read or copied. |
 | `crop_failed` | The cropper could not encode or write the result. |
-| `compress_failed` | The file could not be brought under `maxImageFileSize` / `maxVideoFileSize`. See [Compression](compression.md). |
+| `compress_failed` | The file could not be brought under `maxImageFileSize` / `maxVideoFileSize`, or the phone's video encoder failed. See [Compression](compression.md). |
 | `picker_busy` | A picker is already open. |
 | `others` | Anything else; read `errorMessage`. |
 
@@ -250,7 +250,7 @@ side always receives a fully populated object.
 | Option | Type | Default | |
 | --- | --- | --- | --- |
 | `mediaType` | `'photo' \| 'video' \| 'mixed'` | `'photo'` | |
-| `selectionLimit` | `number` | `1` | `0` for unlimited (iOS 14+ / Android 13+). With `preselected`, the total including them |
+| `selectionLimit` | `number` | `1` | `0` for unlimited. The Android photo picker allows 100 at most. With `preselected`, the total including them |
 | `preselected` | `string[]` | `[]` | `pickMedia` only. `originalPath`s to show ticked ([details](preselection.md)) |
 | `restrictMimeTypes` | `string[]` | `[]` | Android SAF fallback only, e.g. `['image/jpeg']` |
 
@@ -261,7 +261,7 @@ side always receives a fully populated object.
 | `maxWidth` | `number` | `0` | Fit inside this box, aspect ratio preserved. `0` means no limit |
 | `maxHeight` | `number` | `0` | |
 | `quality` | `number` | `1` | JPEG quality `0..1` |
-| `forceJpg` | `boolean` | `true` | Convert HEIC/HEIF/PNG output to JPEG |
+| `forceJpg` | `boolean` | `true` | Convert HEIC/HEIF/PNG output to JPEG. GIFs are left alone |
 
 These apply to images only.
 
@@ -325,8 +325,8 @@ See [Cropping](cropping.md) for behaviour and constraints.
 | `cropperCircleOverlay` | `boolean` | `false` | Circular mask |
 | `cropperToolbarTitle` | `string` | `'Edit Photo'` | |
 | `cropperTheme` | `'system' \| 'dark'` | `'system'` | **Android only.** See [Dark crop screen](cropping.md#dark-crop-screen) |
-| `cropperToolbarColor` | `string` | `'#424242'` | Hex. Android toolbar / iOS accent. `'#000000'` with the dark theme |
-| `cropperActiveWidgetColor` | `string` | `'#FFFFFF'` | Hex. Android toolbar icons, and more with the dark theme |
+| `cropperToolbarColor` | `string` | `'#424242'` | **Android only.** Hex. The toolbar. `'#000000'` with the dark theme |
+| `cropperActiveWidgetColor` | `string` | `'#FFFFFF'` | **Android only.** Hex. The toolbar icons, and more with the dark theme |
 | `cropperChooseText` | `string` | `'Choose'` | Confirm button label |
 | `cropperCancelText` | `string` | `'Cancel'` | iOS only — the Android cropper uses an unlabelled back arrow |
 

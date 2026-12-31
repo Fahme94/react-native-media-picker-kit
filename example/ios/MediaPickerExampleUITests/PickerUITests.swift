@@ -196,13 +196,18 @@ final class PickerUITests: XCTestCase {
   }
 
   /// Drags the gallery's sheet by its top edge, holding at the end so that the
-  /// distance decides whether it closes and not the speed.
+  /// distance decides whether it closes and not the speed. The edge is found from
+  /// the switch under it: on an iPad the app's frame does not say where on the
+  /// screen its window is, so a point measured from the app can miss the window.
   private func dragGallery(to y: CGFloat) {
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.085))
-      .press(forDuration: 0.05,
-             thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)),
-             withVelocity: .default,
-             thenHoldForDuration: 0.3)
+    let albums = app.segmentedControls.firstMatch
+    let edge = albums.exists
+      ? albums.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -2))
+      : app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.085))
+    edge.press(forDuration: 0.05,
+               thenDragTo: edge.withOffset(CGVector(dx: 0, dy: y * app.frame.height - edge.screenPoint.y)),
+               withVelocity: .default,
+               thenHoldForDuration: 0.3)
   }
 
   /// PHPicker loads a multi-selection concurrently, so this proves the assets

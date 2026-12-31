@@ -8,12 +8,12 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSString *)tempDirectory;
 + (NSString *)tempPathWithExtension:(NSString *)extension;
 
-/// A plain path for either a `file://` URI or a path that already is one.
+/// A plain path for either a `file://` URI or a path that already is one. This
+/// module's own URIs are plain paths, while other libraries percent-encode theirs,
+/// so a URI is only decoded when nothing is at its literal spelling.
 + (NSString *)pathFromURI:(NSString *)uri;
 
-/// Replacing a file means dropping the one it replaced -- but compressMedia()
-/// takes any path the caller hands it, so only this module's own temp files are
-/// ever removed.
+/// Leaves any file outside the module's own temp directory alone.
 + (void)removeIfTemporary:(NSString *)path;
 
 /// An empty path clears the whole temp directory.

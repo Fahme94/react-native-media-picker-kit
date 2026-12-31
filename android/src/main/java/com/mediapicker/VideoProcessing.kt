@@ -8,6 +8,10 @@ import com.otaliastudios.transcoder.TranscoderListener
 import com.otaliastudios.transcoder.strategy.DefaultAudioStrategy
 import com.otaliastudios.transcoder.strategy.DefaultVideoStrategy
 import java.io.File
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.sqrt
 
 /** Reading video metadata, and transcoding a clip down to a byte budget. */
@@ -27,9 +31,17 @@ object VideoProcessing {
   // short clip.
   private const val SIZE_SAFETY_MARGIN = 0.90
 
-  // A correction pass would otherwise send a progress bar back to zero, so the
-  // first pass owns most of the range and the second finishes it.
-  private val PASS_PROGRESS_RANGE = listOf(0.0 to 0.85, 0.85 to 1.0)
+  // Far longer than any phone needs for one frame, which is all it takes to count
+  // as moving.
+  private const val STALL_SECONDS = 30
+
+  // One entry per pass. A correction pass would otherwise send a progress bar back
+  // to zero, so the first pass owns most of the range and the others finish it.
+  // One correction is usually enough. The rest are for detailed clips on Android
+  // 12 and later, which holds every encoder to a minimum quality: there only the
+  // smaller frame of each pass brings the size down, not its lower bitrate.
+  private val PASS_PROGRESS_RANGE =
+    listOf(0.0 to 0.85, 0.85 to 0.93, 0.93 to 0.97, 0.97 to 1.0)
 
   data class VideoMeta(
     val width: Int,
@@ -65,7 +77,8 @@ object VideoProcessing {
   /**
    * Re-encode to H.264/AAC at a bitrate the clip's own duration can afford.
    * Returns the original untouched when it already fits, and throws when even
-   * the floor bitrate cannot get under [maxBytes].
+   * the floor bitrate cannot get under [maxBytes]. [source] is left in place;
+   * whether it is still needed is the caller's to know.
    */
   fun compressVideo(
     context: Context,
@@ -85,11 +98,10 @@ object VideoProcessing {
     if (seconds <= 0.0 || meta.width <= 0 || meta.height <= 0) return source
 
     // An encoder lands near its requested bitrate rather than on it, so the
-    // budget gets one correction against what the first pass actually produced.
+    // budget is corrected against what each pass actually produced.
     var target = (maxBytes * SIZE_SAFETY_MARGIN).toLong()
     var produced = 0L
-    repeat(2) { pass ->
-      val (from, to) = PASS_PROGRESS_RANGE[pass]
+    for ((from, to) in PASS_PROGRESS_RANGE) {
       // A cancel and a transcoder that found nothing to do look the same here:
       // both mean hand back the original. The caller tells them apart by asking
       // the signal, which is also what decides whether to report it as skipped.
@@ -98,14 +110,15 @@ object VideoProcessing {
       } ?: return source
       if (output.length() <= maxBytes) {
         onProgress(1.0)
-        MediaFiles.deleteIfOurs(context, source)
         return output
       }
+      produced = output.length()
+      output.delete()
+      // Already the least there is to ask for, so another pass would match this one.
+      if (bitratesFor(meta, seconds, target).first == MIN_VIDEO_BITRATE) break
       // Scale the next request by how far this pass actually missed, keeping the
       // margin so the correction lands inside the limit rather than back on it.
-      produced = output.length()
       target = (target * (maxBytes * SIZE_SAFETY_MARGIN) / produced).toLong()
-      output.delete()
     }
     // How far it got matters when this fails: how much an encoder overshoots its
     // requested bitrate is device-specific, so the gap is the useful diagnostic.
@@ -125,15 +138,10 @@ object VideoProcessing {
   ): File? {
     if (cancel?.isCanceled == true) return null
 
-    val totalBitrate = (budget * 8 / seconds).toLong()
-    val audioBitrate = if (meta.hasAudio) {
-      (totalBitrate / 4).coerceIn(MIN_AUDIO_BITRATE, MAX_AUDIO_BITRATE)
-    } else {
-      0L
-    }
-    val videoBitrate = (totalBitrate - audioBitrate).coerceAtLeast(MIN_VIDEO_BITRATE)
+    val (videoBitrate, audioBitrate) = bitratesFor(meta, seconds, budget)
 
     val output = MediaFiles.newCacheFile(context, "mp4")
+    val latestProgress = AtomicReference(0.0)
     val builder = Transcoder.into(output.absolutePath)
       .addDataSource(source.absolutePath)
       // Required: the builder refuses to build without one. The callbacks stay
@@ -145,7 +153,10 @@ object VideoProcessing {
         // they are posted to the main looper and can land after transcode() has
         // already returned, so the outcome is still read from the future and the
         // output file, which cannot race.
-        override fun onTranscodeProgress(progress: Double) = onProgress(progress)
+        override fun onTranscodeProgress(progress: Double) {
+          latestProgress.set(progress)
+          onProgress(progress)
+        }
         override fun onTranscodeCompleted(successCode: Int) = Unit
         override fun onTranscodeCanceled() = Unit
         override fun onTranscodeFailed(exception: Throwable) = Unit
@@ -169,7 +180,7 @@ object VideoProcessing {
     try {
       // Already on the worker thread, so block rather than juggle a listener.
       // TranscodeEngine rethrows, so a failure surfaces as ExecutionException.
-      future.get()
+      awaitUnlessStalled(future) { latestProgress.get() to output.length() }
     } catch (e: Exception) {
       output.delete()
       // A cancelled job is not a failed one: the caller asked for this, and
@@ -188,6 +199,49 @@ object VideoProcessing {
       return null
     }
     return output
+  }
+
+  /** What [budget] bytes leave for the video track, then for the audio track. */
+  private fun bitratesFor(meta: VideoMeta, seconds: Double, budget: Long): Pair<Long, Long> {
+    val total = (budget * 8 / seconds).toLong()
+    val audio = if (meta.hasAudio) {
+      (total / 4).coerceIn(MIN_AUDIO_BITRATE, MAX_AUDIO_BITRATE)
+    } else {
+      0L
+    }
+    return (total - audio).coerceAtLeast(MIN_VIDEO_BITRATE) to audio
+  }
+
+  /**
+   * Waits for [job], and fails it once [position] has not changed for
+   * [stallSeconds]. An encoder can die without waking the thread that feeds it:
+   * on Android 8 that thread then waits for a free buffer for ever, and the
+   * caller's promise with it.
+   *
+   * Counts waits instead of reading a clock, so an app that was frozen in the
+   * background is not mistaken for a stalled encoder when it comes back.
+   */
+  internal fun awaitUnlessStalled(
+    job: Future<*>,
+    stallSeconds: Int = STALL_SECONDS,
+    position: () -> Any
+  ) {
+    var last = position()
+    var still = 0
+    while (true) {
+      try {
+        job.get(1, TimeUnit.SECONDS)
+        return
+      } catch (_: TimeoutException) {
+        val now = position()
+        still = if (now == last) still + 1 else 0
+        last = now
+        if (still >= stallSeconds) {
+          job.cancel(true)
+          throw IllegalStateException("The video encoder stopped responding")
+        }
+      }
+    }
   }
 
   /**

@@ -1,4 +1,5 @@
 #import <AVFoundation/AVFoundation.h>
+#import <ImageIO/ImageIO.h>
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <XCTest/XCTest.h>
@@ -20,6 +21,7 @@
             didCropToImage:(UIImage *)image
                   withRect:(CGRect)cropRect
                      angle:(NSInteger)angle;
+- (void)cropViewController:(id)cropViewController didFinishCancelled:(BOOL)cancelled;
 - (void)cancelCompression:(void (^)(id))resolve
                    reject:(void (^)(NSString *, NSString *, NSError *))reject;
 - (void)cleanTempFiles:(NSString *)path
@@ -32,11 +34,26 @@
 - (void)cropImage:(NSDictionary *)options
           resolve:(void (^)(id))resolve
            reject:(void (^)(NSString *, NSString *, NSError *))reject;
+- (void)compressMedia:(NSDictionary *)options
+              resolve:(void (^)(id))resolve
+               reject:(void (^)(NSString *, NSString *, NSError *))reject;
+- (void)picker:(id)picker didFinishPicking:(NSArray *)results;
+@end
+
+/// PHPickerResult cannot be made outside the picker. These two properties are all
+/// the module reads from one, so this stands in for it.
+@interface StubPick : NSObject
+@property (nonatomic, strong) NSItemProvider *itemProvider;
+@property (nonatomic, copy) NSString *assetIdentifier;
+@end
+
+@implementation StubPick
 @end
 
 /// The helper classes, reached by name for the same reason as the module.
 @protocol MPKCropperProbe <NSObject>
 + (UIImage *)outputForCrop:(UIImage *)image options:(NSDictionary *)options;
++ (CGRect)rect:(CGRect)rect onPhotoOfSize:(CGSize)size turnedBy:(NSInteger)angle;
 @end
 
 @protocol MPKImageProcessingProbe <NSObject>
@@ -162,6 +179,57 @@
   [writer finishWritingWithCompletionHandler:^{ [written fulfill]; }];
   [self waitForExpectations:@[written] timeout:30];
   XCTAssertEqual(writer.status, AVAssetWriterStatusCompleted, @"movie fixture was not written");
+  return url;
+}
+
+/// A phone's own clip: portrait by a transform, and with sound.
+- (NSURL *)asRecordedByAPhone:(NSURL *)movie
+{
+  AVURLAsset *video = [AVURLAsset URLAssetWithURL:movie options:nil];
+  AVAssetTrack *picture = [video tracksWithMediaType:AVMediaTypeVideo].firstObject;
+  NSURL *tone = [self writeToneOfSeconds:CMTimeGetSeconds(video.duration)];
+  AVURLAsset *audio = [AVURLAsset URLAssetWithURL:tone options:nil];
+  CMTimeRange all = CMTimeRangeMake(kCMTimeZero, video.duration);
+
+  AVMutableComposition *clip = [AVMutableComposition composition];
+  AVMutableCompositionTrack *track = [clip addMutableTrackWithMediaType:AVMediaTypeVideo
+                                                       preferredTrackID:kCMPersistentTrackID_Invalid];
+  XCTAssertTrue([track insertTimeRange:all ofTrack:picture atTime:kCMTimeZero error:nil]);
+  track.preferredTransform = CGAffineTransformMake(0, 1, -1, 0, picture.naturalSize.height, 0);
+  XCTAssertTrue([[clip addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid]
+      insertTimeRange:all ofTrack:[audio tracksWithMediaType:AVMediaTypeAudio].firstObject atTime:kCMTimeZero error:nil]);
+
+  NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory()
+      stringByAppendingPathComponent:[NSString stringWithFormat:@"%@.mov", [NSUUID UUID].UUIDString]]];
+  AVAssetExportSession *session = [AVAssetExportSession exportSessionWithAsset:clip
+                                                                    presetName:AVAssetExportPresetPassthrough];
+  session.outputURL = url;
+  session.outputFileType = AVFileTypeQuickTimeMovie;
+  XCTestExpectation *written = [self expectationWithDescription:@"clip written"];
+  [session exportAsynchronouslyWithCompletionHandler:^{ [written fulfill]; }];
+  [self waitForExpectations:@[written] timeout:30];
+  XCTAssertEqual(session.status, AVAssetExportSessionStatusCompleted, @"%@", session.error);
+  return url;
+}
+
+- (NSURL *)writeToneOfSeconds:(double)seconds
+{
+  NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory()
+      stringByAppendingPathComponent:[NSString stringWithFormat:@"%@.m4a", [NSUUID UUID].UUIDString]]];
+  @autoreleasepool { // the file is only complete once it is let go of
+    AVAudioFile *file = [[AVAudioFile alloc] initForWriting:url
+                                                   settings:@{AVFormatIDKey: @(kAudioFormatMPEG4AAC),
+                                                              AVSampleRateKey: @44100,
+                                                              AVNumberOfChannelsKey: @1}
+                                                      error:nil];
+    AVAudioFrameCount frames = (AVAudioFrameCount)(44100 * (seconds + 0.5));
+    AVAudioPCMBuffer *buffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:file.processingFormat frameCapacity:frames];
+    buffer.frameLength = frames;
+    for (AVAudioFrameCount i = 0; i < frames; i++) {
+      buffer.floatChannelData[0][i] = 0.4f * sinf(2 * (float)M_PI * 440 * i / 44100);
+    }
+    XCTAssertTrue([file writeFromBuffer:buffer error:nil]);
+  }
   return url;
 }
 
@@ -742,6 +810,27 @@
   XCTAssertGreaterThan([asset[@"width"] intValue], 0);
 }
 
+- (void)testAPortraitClipWithSoundStaysPortraitAndKeepsItsSound
+{
+  NSURL *recording = [self asRecordedByAPhone:[self writeMovieOfSize:CGSizeMake(1280, 720) frames:90 fps:30]];
+  unsigned long long src =
+      [[[NSFileManager defaultManager] attributesOfItemAtPath:recording.path error:nil] fileSize];
+
+  // Rewrapped as it is, and transcoded: both have to keep the two.
+  for (NSNumber *budget in @[@0, @(src / 4)]) {
+    NSDictionary *asset = [self onlyAssetOf:[self captureWithOptions:@{@"maxVideoFileSize": budget} info:@{
+      UIImagePickerControllerMediaType: UTTypeMovie.identifier,
+      UIImagePickerControllerMediaURL: recording}]];
+
+    [self assertFileBackedAsset:asset];
+    if (budget.intValue > 0) XCTAssertLessThanOrEqual([self sizeOfAsset:asset], budget.unsignedLongLongValue);
+    XCTAssertLessThan([asset[@"width"] doubleValue], [asset[@"height"] doubleValue], @"no longer portrait");
+    AVURLAsset *out = [AVURLAsset URLAssetWithURL:[NSURL URLWithString:asset[@"uri"]] options:nil];
+    XCTAssertEqual([out tracksWithMediaType:AVMediaTypeAudio].count, 1u, @"the sound was lost");
+    XCTAssertEqualWithAccuracy(CMTimeGetSeconds(out.duration), 3.0, 0.5, @"the clip was truncated");
+  }
+}
+
 - (void)testVideoAlreadyUnderBudgetIsLeftAlone
 {
   NSURL *recording = [self writeMovieOfSize:CGSizeMake(320, 240) frames:30 fps:30];
@@ -901,6 +990,23 @@
   XCTAssertEqual([[self cropper] outputForCrop:image options:@{}], image);
 }
 
+/// The crop screen measures on the photo as the user turned it. What is reported
+/// is where the crop sits on the photo they picked.
+- (void)testTheCropRectOfATurnedPhotoIsMeasuredOnTheSource
+{
+  CGSize photo = CGSizeMake(400, 200);
+  // Turned either way the photo is 200 x 400, and this is the top quarter of it.
+  CGRect top = CGRectMake(0, 0, 200, 100);
+
+  CGRect right = [[self cropper] rect:top onPhotoOfSize:photo turnedBy:90];
+  CGRect left = [[self cropper] rect:top onPhotoOfSize:photo turnedBy:-90];
+  CGRect around = [[self cropper] rect:CGRectMake(0, 0, 100, 50) onPhotoOfSize:photo turnedBy:-180];
+
+  XCTAssertTrue(CGRectEqualToRect(right, CGRectMake(0, 0, 100, 200)), @"%@", NSStringFromCGRect(right));
+  XCTAssertTrue(CGRectEqualToRect(left, CGRectMake(300, 0, 100, 200)), @"%@", NSStringFromCGRect(left));
+  XCTAssertTrue(CGRectEqualToRect(around, CGRectMake(300, 150, 100, 50)), @"%@", NSStringFromCGRect(around));
+}
+
 #pragma mark - image processing
 
 - (NSString *)writePNGOfSize:(CGSize)size
@@ -939,6 +1045,329 @@
 
   XCTAssertEqualObjects(out, png);
   XCTAssertEqualObjects(mime, @"image/png");
+}
+
+#pragma mark - gallery picks
+
+/// What the photo library hands the picker: a file it is told the type of.
+- (StubPick *)pickOf:(NSString *)path
+{
+  StubPick *pick = [StubPick new];
+  pick.itemProvider = [[NSItemProvider alloc] initWithContentsOfURL:[NSURL fileURLWithPath:path]];
+  pick.assetIdentifier = [@"asset-" stringByAppendingString:path.lastPathComponent];
+  return pick;
+}
+
+- (NSDictionary *)pick:(NSArray<NSString *> *)paths options:(NSDictionary *)options
+{
+  __block NSDictionary *result = nil;
+  XCTestExpectation *done = [self expectationWithDescription:@"pick resolved"];
+  id<MediaPickerProbe> module = [self moduleWithOptions:options onResult:^(NSDictionary *r) {
+    result = r;
+    [done fulfill];
+  }];
+  NSMutableArray *picks = [NSMutableArray array];
+  for (NSString *path in paths) [picks addObject:[self pickOf:path]];
+  [module picker:[UIViewController new] didFinishPicking:picks];
+  [self waitForExpectations:@[done] timeout:60];
+  return result;
+}
+
+/// Picks one photo with cropping on, waits for the crop screen, and returns the
+/// module so the test can answer it.
+- (id<MediaPickerProbe>)pickForCropping:(NSString *)path
+                                options:(NSDictionary *)options
+                               onResult:(void (^)(NSDictionary *))onResult
+{
+  NSMutableDictionary *cropping = [@{@"cropping": @YES} mutableCopy];
+  [cropping addEntriesFromDictionary:options];
+  id<MediaPickerProbe> module = [self moduleWithOptions:cropping onResult:onResult];
+  [module picker:[UIViewController new] didFinishPicking:@[[self pickOf:path]]];
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:20];
+  while ([(id)module valueForKey:@"pendingCropAsset"] == nil && [deadline timeIntervalSinceNow] > 0) {
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+  }
+  XCTAssertNotNil([(id)module valueForKey:@"pendingCropAsset"], @"the pick never reached the cropper");
+  return module;
+}
+
+- (NSDictionary *)crop:(NSString *)path options:(NSDictionary *)options to:(UIImage *)cropped
+{
+  __block NSDictionary *result = nil;
+  XCTestExpectation *done = [self expectationWithDescription:@"crop resolved"];
+  id<MediaPickerProbe> module = [self pickForCropping:path options:options onResult:^(NSDictionary *r) {
+    result = r;
+    [done fulfill];
+  }];
+  [module cropViewController:[UIViewController new]
+              didCropToImage:cropped
+                    withRect:CGRectMake(0, 0, cropped.size.width, cropped.size.height)
+                       angle:0];
+  [self waitForExpectations:@[done] timeout:60];
+  return result;
+}
+
+/// Outside the module's own temp files, where the library's originals would be.
+- (NSString *)galleryPath:(NSString *)name
+{
+  NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"gallery"];
+  [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+  return [dir stringByAppendingPathComponent:name];
+}
+
+- (NSString *)write:(UIImage *)image as:(NSString *)type named:(NSString *)name
+{
+  NSString *path = [self galleryPath:name];
+  CGImageDestinationRef out = CGImageDestinationCreateWithURL(
+      (__bridge CFURLRef)[NSURL fileURLWithPath:path], (__bridge CFStringRef)type, 1, NULL);
+  XCTAssertTrue(out != NULL, @"cannot write %@", type);
+  CGImageDestinationAddImage(out, image.CGImage, NULL);
+  XCTAssertTrue(CGImageDestinationFinalize(out));
+  CFRelease(out);
+  return path;
+}
+
+- (NSString *)pathOf:(NSDictionary *)asset
+{
+  return [asset[@"uri"] substringFromIndex:@"file://".length];
+}
+
+/// What is said about a file has to match what is in it.
+- (void)assertDescribesItsBytes:(NSDictionary *)asset
+{
+  NSURL *url = [NSURL fileURLWithPath:[self pathOf:asset]];
+  CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+  XCTAssertTrue(source != NULL);
+  UTType *type = [UTType typeWithIdentifier:(__bridge NSString *)CGImageSourceGetType(source)];
+  CFRelease(source);
+  XCTAssertEqualObjects(asset[@"type"], type.preferredMIMEType);
+  XCTAssertEqualObjects([UTType typeWithFilenameExtension:url.pathExtension], type, @"uri: %@", url);
+  XCTAssertEqualObjects([UTType typeWithFilenameExtension:[asset[@"fileName"] pathExtension]], type,
+                        @"fileName: %@", asset[@"fileName"]);
+}
+
+- (void)testAGifIsReportedAsAGif
+{
+  NSString *gif = [self write:[self imageOfSize:CGSizeMake(60, 40)] as:UTTypeGIF.identifier named:@"party.gif"];
+  unsigned long long size = [[[NSFileManager defaultManager] attributesOfItemAtPath:gif error:nil] fileSize];
+
+  NSDictionary *asset = [self onlyAssetOf:[self pick:@[gif] options:@{@"maxWidth": @20}]];
+
+  XCTAssertEqualObjects(asset[@"type"], @"image/gif", @"re-encoding a GIF drops its animation");
+  XCTAssertEqual([asset[@"fileSize"] unsignedLongLongValue], size);
+  [self assertDescribesItsBytes:asset];
+}
+
+- (void)testAGifOverItsBudgetIsNotFlattened
+{
+  NSString *gif = [self write:[self imageOfSize:CGSizeMake(600, 400)] as:UTTypeGIF.identifier named:@"big.gif"];
+
+  NSDictionary *asset = [self onlyAssetOf:[self pick:@[gif] options:@{@"maxImageFileSize": @100}]];
+
+  XCTAssertEqualObjects(asset[@"type"], @"image/gif");
+}
+
+- (void)testAPngResizedWithForceJpgOffStaysAPng
+{
+  NSString *png = [self write:[self imageOfSize:CGSizeMake(400, 200)] as:UTTypePNG.identifier named:@"logo.png"];
+
+  NSDictionary *asset = [self onlyAssetOf:[self pick:@[png] options:@{@"forceJpg": @NO, @"maxWidth": @100}]];
+
+  XCTAssertEqualObjects(asset[@"type"], @"image/png");
+  XCTAssertEqualObjects(asset[@"width"], @100);
+  [self assertDescribesItsBytes:asset];
+}
+
+- (void)testAHeicIsReportedAsWhatItIs
+{
+  UIImage *image = [self imageOfSize:CGSizeMake(400, 200)];
+  NSString *heic = [self write:image as:UTTypeHEIC.identifier named:@"IMG_0001.heic"];
+
+  NSDictionary *kept = [self onlyAssetOf:[self pick:@[heic] options:@{@"forceJpg": @NO}]];
+  XCTAssertEqualObjects(kept[@"type"], @"image/heic");
+  [self assertDescribesItsBytes:kept];
+
+  NSDictionary *converted = [self onlyAssetOf:[self pick:@[heic] options:@{}]];
+  XCTAssertEqualObjects(converted[@"type"], @"image/jpeg");
+  [self assertDescribesItsBytes:converted];
+}
+
+- (void)testTransparencyBecomesWhiteInAJpeg
+{
+  UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+  format.scale = 1.0;
+  format.opaque = NO;
+  UIImage *clear = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(100, 100) format:format]
+      imageWithActions:^(UIGraphicsImageRendererContext *ctx) {}];
+  NSString *png = [self write:clear as:UTTypePNG.identifier named:@"clear.png"];
+
+  for (NSDictionary *options in @[@{}, @{@"maxWidth": @50}]) {
+    NSDictionary *asset = [self onlyAssetOf:[self pick:@[png] options:options]];
+    CGImageRef out = [UIImage imageWithContentsOfFile:[self pathOf:asset]].CGImage;
+    uint8_t pixel[4] = {0};
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, rgb,
+                                                 (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGContextDrawImage(context, CGRectMake(0, 0, 1, 1), out);
+    CGContextRelease(context);
+    CGColorSpaceRelease(rgb);
+    XCTAssertTrue(pixel[0] > 250 && pixel[1] > 250 && pixel[2] > 250, @"%@ gave %d,%d,%d", options,
+                  pixel[0], pixel[1], pixel[2]);
+  }
+}
+
+/// An iPhone stores a portrait shot as landscape pixels plus a rotation, and the
+/// size reported has to be the one it is seen at.
+- (void)testAPortraitPhotoIsReportedUpright
+{
+  UIImage *stored = [self imageOfSize:CGSizeMake(1200, 900)];
+  UIImage *portrait = [UIImage imageWithCGImage:stored.CGImage scale:1 orientation:UIImageOrientationRight];
+  NSString *onDisk = [self galleryPath:@"portrait.jpg"];
+  XCTAssertTrue([UIImageJPEGRepresentation(portrait, 1) writeToFile:onDisk atomically:YES]);
+
+  NSDictionary *shot = [self onlyAssetOf:[self captureWithOptions:@{} info:@{
+    UIImagePickerControllerMediaType: UTTypeImage.identifier,
+    UIImagePickerControllerOriginalImage: portrait}]];
+  XCTAssertEqualObjects(shot[@"width"], @900);
+  XCTAssertEqualObjects(shot[@"height"], @1200);
+
+  for (NSDictionary *options in @[@{}, @{@"quality": @0.5}, @{@"maxImageFileSize": @20000}]) {
+    NSDictionary *asset = [self onlyAssetOf:[self pick:@[onDisk] options:options]];
+    XCTAssertLessThan([asset[@"width"] doubleValue], [asset[@"height"] doubleValue], @"options: %@", options);
+  }
+}
+
+- (void)testAFileThatIsNotAnImageIsAnError
+{
+  NSString *broken = [self galleryPath:@"broken.jpg"];
+  XCTAssertTrue([@"not a jpeg" writeToFile:broken atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+
+  XCTAssertEqualObjects([self pick:@[broken] options:@{}][@"errorCode"], @"cannot_process_asset");
+}
+
+- (void)testPicksComeBackInTheOrderTheyWerePicked
+{
+  NSMutableArray *paths = [NSMutableArray array];
+  // The first is by far the slowest to process, so finishing order is not pick order.
+  for (NSNumber *edge in @[@4000, @60, @900, @30]) {
+    [paths addObject:[self write:[self imageOfSize:CGSizeMake(edge.doubleValue, edge.doubleValue)]
+                              as:UTTypePNG.identifier
+                           named:[NSString stringWithFormat:@"%@.png", edge]]];
+  }
+
+  NSArray *assets = [self pick:paths options:@{@"selectionLimit": @0}][@"assets"];
+
+  XCTAssertEqualObjects([assets valueForKey:@"width"], (@[@4000, @60, @900, @30]));
+}
+
+#pragma mark - pick then crop
+
+/// The budget is for what comes out of the cropper. Meeting it before would hand
+/// the user an already degraded photo to crop.
+- (void)testAPhotoReachesTheCropperUncompressed
+{
+  NSString *photo = [self write:[self imageOfSize:CGSizeMake(3000, 2000)] as:UTTypeJPEG.identifier named:@"photo.jpg"];
+
+  id<MediaPickerProbe> module = [self pickForCropping:photo
+                                              options:@{@"maxImageFileSize": @5000}
+                                             onResult:^(NSDictionary *r) {}];
+
+  XCTAssertEqualObjects([(id)module valueForKey:@"pendingCropAsset"][@"width"], @3000);
+}
+
+- (void)testACropThatMeetsTheBudgetIsNotReportedAsSkipped
+{
+  NSString *photo = [self write:[self imageOfSize:CGSizeMake(3000, 2000)] as:UTTypeJPEG.identifier named:@"photo.jpg"];
+
+  NSDictionary *asset = [self onlyAssetOf:
+      [self crop:photo
+         options:@{@"maxImageFileSize": @50000, @"minimumFileSizeForCompress": @(10 * 1024 * 1024)}
+              to:[self imageOfSize:CGSizeMake(100, 100)]]];
+
+  XCTAssertLessThan([asset[@"fileSize"] intValue], 50000);
+  XCTAssertNil(asset[@"compressionSkipped"], @"the crop is under its budget");
+}
+
+- (void)testCroppingWorksWithoutATempFile
+{
+  NSString *photo = [self write:[self imageOfSize:CGSizeMake(600, 400)] as:UTTypeJPEG.identifier named:@"photo.jpg"];
+
+  NSDictionary *asset = [self onlyAssetOf:
+      [self crop:photo
+         options:@{@"writeTempFile": @NO, @"includeBase64": @YES}
+              to:[self imageOfSize:CGSizeMake(100, 100)]]];
+
+  XCTAssertEqualObjects(asset[@"uri"], [NSNull null]);
+  NSData *data = [[NSData alloc] initWithBase64EncodedString:asset[@"base64"] options:0];
+  XCTAssertEqual([UIImage imageWithData:data].size.width, 100, @"base64 is not the cropped photo");
+}
+
+/// The caller only ever learns of the cropped file, so nothing else may be left
+/// for it to clean.
+- (void)testAPickedPhotoLeavesOnlyItsCropBehind
+{
+  [self cleanTempFile:@""];
+  NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"rn_media_picker"];
+  NSString *photo = [self write:[self imageOfSize:CGSizeMake(600, 400)] as:UTTypeJPEG.identifier named:@"photo.jpg"];
+
+  NSDictionary *asset = [self onlyAssetOf:[self crop:photo options:@{} to:[self imageOfSize:CGSizeMake(100, 100)]]];
+
+  [self assertFileBackedAsset:asset];
+  XCTAssertEqualObjects(asset[@"originalPath"], @"asset-photo.jpg");
+  XCTAssertEqualObjects([[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil],
+                        @[[self pathOf:asset].lastPathComponent]);
+  [self cleanTempFile:asset[@"uri"]];
+
+  __block NSDictionary *result = nil;
+  id<MediaPickerProbe> module = [self pickForCropping:photo options:@{} onResult:^(NSDictionary *r) { result = r; }];
+  [module cropViewController:[UIViewController new] didFinishCancelled:YES];
+  XCTAssertEqualObjects(result[@"didCancel"], @YES);
+  XCTAssertEqualObjects([[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil], @[]);
+}
+
+#pragma mark - compressMedia
+
+- (NSDictionary *)compress:(NSString *)path options:(NSDictionary *)options
+{
+  __block NSDictionary *result = nil;
+  XCTestExpectation *done = [self expectationWithDescription:@"compressMedia resolved"];
+  NSMutableDictionary *all = [@{@"path": path} mutableCopy];
+  [all addEntriesFromDictionary:options];
+  id<MediaPickerProbe> module = [[NSClassFromString(@"MediaPicker") alloc] init];
+  [module compressMedia:all resolve:^(id r) {
+    result = r;
+    [done fulfill];
+  } reject:^(NSString *a, NSString *b, NSError *e) {}];
+  [self waitForExpectations:@[done] timeout:60];
+  return result;
+}
+
+/// The caller may still be showing the file, one of the module's own included.
+- (void)testCompressMediaLeavesTheFileItWasGivenInPlace
+{
+  NSString *photo = [self write:[self imageOfSize:CGSizeMake(1200, 900)] as:UTTypeJPEG.identifier named:@"photo.jpg"];
+  NSDictionary *picked = [self onlyAssetOf:[self pick:@[photo] options:@{}]];
+  XCTAssertGreaterThan([picked[@"fileSize"] intValue], 5000, @"already under budget, so this proves nothing");
+
+  NSDictionary *compressed = [self onlyAssetOf:[self compress:picked[@"uri"] options:@{@"maxImageFileSize": @5000}]];
+
+  XCTAssertLessThanOrEqual([compressed[@"fileSize"] intValue], 5000);
+  XCTAssertTrue([[NSFileManager defaultManager] fileExistsAtPath:[self pathOf:picked]], @"the picked file was deleted");
+}
+
+- (void)testAPathMayBePercentEncodedOrNot
+{
+  UIImage *image = [self imageOfSize:CGSizeMake(1200, 900)];
+  NSString *spaced = [self write:image as:UTTypeJPEG.identifier named:@"my photo.jpg"];
+  NSString *percent = [self write:image as:UTTypeJPEG.identifier named:@"100%20off.jpg"];
+
+  for (NSString *path in @[[NSURL fileURLWithPath:spaced].absoluteString,
+                           [@"file://" stringByAppendingString:spaced], spaced,
+                           [NSURL fileURLWithPath:percent].absoluteString,
+                           [@"file://" stringByAppendingString:percent], percent]) {
+    NSDictionary *result = [self compress:path options:@{@"maxImageFileSize": @5000}];
+    XCTAssertNil(result[@"errorCode"], @"%@: %@", path, result[@"errorMessage"]);
+  }
 }
 
 #pragma mark - result shape

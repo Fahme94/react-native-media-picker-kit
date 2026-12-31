@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.CancellationSignal
@@ -17,11 +18,16 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.util.concurrent.FutureTask
+import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * Compression needs a real JPEG encoder and a real MediaCodec, so it is verified
@@ -63,8 +69,9 @@ class CompressionTest {
     return file
   }
 
-  /** Coarse moving blocks over a ramp: real detail, but still encodable. */
-  private fun fillFrame(image: android.media.Image, frame: Int) {
+  /** Coarse moving blocks over a ramp: real detail, but still encodable. [noise]
+   *  is the opposite, detail that no encoder can predict. */
+  private fun fillFrame(image: android.media.Image, frame: Int, noise: Boolean) {
     val y = image.planes[0]
     val u = image.planes[1]
     val v = image.planes[2]
@@ -77,7 +84,7 @@ class CompressionTest {
         val ramp = ((col shr 3) + (row shr 3) + frame * 4) and 0xFF
         val blocks = if ((((col shr 5) xor (row shr 5)) and 1) == 1) 200 else 40
         luma.position(row * y.rowStride + col * y.pixelStride)
-        luma.put(((ramp + blocks) / 2).toByte())
+        luma.put(if (noise) Random.nextInt(256).toByte() else ((ramp + blocks) / 2).toByte())
       }
     }
     for (plane in listOf(u, v)) {
@@ -91,7 +98,13 @@ class CompressionTest {
     }
   }
 
-  private fun writeTestVideo(width: Int, height: Int, frames: Int, fps: Int): File {
+  private fun writeTestVideo(
+    width: Int,
+    height: Int,
+    frames: Int,
+    fps: Int,
+    noise: Boolean = false
+  ): File {
     val target = MediaFiles.newCacheFile(context, "mp4")
     val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
       setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
@@ -120,7 +133,7 @@ class CompressionTest {
           } else {
             val image = codec.getInputImage(index)
             assertNotNull("encoder gave no flexible input image", image)
-            fillFrame(image!!, queued)
+            fillFrame(image!!, queued, noise)
             codec.queueInputBuffer(index, 0, width * height * 3 / 2, pts, 0)
           }
           queued++
@@ -151,6 +164,84 @@ class CompressionTest {
     muxer.stop()
     muxer.release()
     return target
+  }
+
+  /** A phone's own clip: portrait by a rotation flag, and with sound. */
+  private fun asRecordedByAPhone(video: File, seconds: Int): File {
+    val target = MediaFiles.newCacheFile(context, "mp4")
+    val muxer = MediaMuxer(target.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+    muxer.setOrientationHint(90)
+    val (soundFormat, sound) = encodeTone(seconds)
+    val extractor = MediaExtractor().apply {
+      setDataSource(video.absolutePath)
+      selectTrack(0)
+    }
+    val videoTrack = muxer.addTrack(extractor.getTrackFormat(0))
+    val soundTrack = muxer.addTrack(soundFormat)
+    muxer.start()
+    // A whole frame can come close to its raw size when the encoder is not trying.
+    val buffer = ByteBuffer.allocate(4 shl 20)
+    while (true) {
+      buffer.clear()
+      val size = extractor.readSampleData(buffer, 0)
+      if (size < 0) break
+      val flags = if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+      muxer.writeSampleData(videoTrack, buffer, MediaCodec.BufferInfo().apply { set(0, size, extractor.sampleTime, flags) })
+      extractor.advance()
+    }
+    for ((bytes, info) in sound) muxer.writeSampleData(soundTrack, ByteBuffer.wrap(bytes), info)
+    extractor.release()
+    muxer.stop()
+    muxer.release()
+    video.delete()
+    return target
+  }
+
+  private fun encodeTone(seconds: Int): Pair<MediaFormat, List<Pair<ByteArray, MediaCodec.BufferInfo>>> {
+    val rate = 44_100
+    val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+    codec.configure(
+      MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, 1).apply {
+        setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+        setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+      },
+      null, null, MediaCodec.CONFIGURE_FLAG_ENCODE
+    )
+    codec.start()
+    val samples = mutableListOf<Pair<ByteArray, MediaCodec.BufferInfo>>()
+    val info = MediaCodec.BufferInfo()
+    val total = rate * seconds
+    var fed = 0
+    var ended = false
+    while (true) {
+      if (!ended) {
+        val index = codec.dequeueInputBuffer(10_000)
+        if (index >= 0) {
+          val input = codec.getInputBuffer(index)!!
+          val count = minOf(input.capacity() / 2, total - fed)
+          for (i in fed until fed + count) {
+            input.putShort((sin(i * 2 * Math.PI * 440 / rate) * 12_000).toInt().toShort())
+          }
+          ended = count == 0
+          codec.queueInputBuffer(
+            index, 0, count * 2, fed * 1_000_000L / rate, if (ended) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0
+          )
+          fed += count
+        }
+      }
+      val out = codec.dequeueOutputBuffer(info, 10_000)
+      if (out < 0) continue
+      if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+        val bytes = ByteArray(info.size).also { codec.getOutputBuffer(out)!!.apply { position(info.offset) }.get(it) }
+        samples += bytes to MediaCodec.BufferInfo().apply { set(0, bytes.size, info.presentationTimeUs, info.flags) }
+      }
+      codec.releaseOutputBuffer(out, false)
+      if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+    }
+    val format = codec.outputFormat
+    codec.stop()
+    codec.release()
+    return format to samples
   }
 
   // --- images -------------------------------------------------------------
@@ -214,7 +305,6 @@ class CompressionTest {
   @Test
   fun videoIsBroughtUnderTheBudget() {
     val source = writeTestVideo(1280, 720, 90, 30)
-    // Read before compressing: a successful compress deletes the file it replaced.
     val sourceBytes = source.length()
     // Derived from the fixture rather than a fixed number, and a modest 4x ask.
     // How far an encoder overshoots its requested bitrate is device-specific and
@@ -235,6 +325,35 @@ class CompressionTest {
       "the clip was truncated instead of compressed: ${meta.durationMs}ms",
       meta.durationMs in 2500..3500
     )
+  }
+
+  /** Android 12 and later will not let an encoder drop below a minimum quality, so
+   *  a clip this detailed ignores the bitrate it is given and misses its budget
+   *  several times over. Only a smaller frame gets it there. */
+  @Test
+  fun aVeryDetailedClipStillReachesItsBudget() {
+    val source = writeTestVideo(1280, 720, 60, 30, noise = true)
+    val budget = 2 * 3_500_000L / 8 // two seconds at a bitrate that suits 720p
+    assertTrue("fixture is already under budget, so this proves nothing", source.length() > budget)
+
+    val out = VideoProcessing.compressVideo(context, source, budget)
+    assertTrue("video is over maxVideoFileSize: ${out.length()}", out.length() <= budget)
+  }
+
+  @Test
+  fun aPortraitClipWithSoundStaysPortraitAndKeepsItsSound() {
+    val source = asRecordedByAPhone(writeTestVideo(1280, 720, 90, 30), seconds = 3)
+    val before = VideoProcessing.videoMeta(source)
+    assertTrue("the fixture is not what it claims: $before", before.hasAudio && before.width < before.height)
+    val budget = source.length() / 4
+
+    val out = VideoProcessing.compressVideo(context, source, budget)
+
+    val after = VideoProcessing.videoMeta(out)
+    assertTrue("over budget: ${out.length()} of $budget", out.length() <= budget)
+    assertTrue("the sound was lost", after.hasAudio)
+    assertTrue("no longer portrait: ${after.width}x${after.height}", after.width < after.height)
+    assertTrue("the clip was truncated: ${after.durationMs}ms", after.durationMs in 2500..3500)
   }
 
   /** A long transcode is the one thing a user may want to back out of, so it has
@@ -267,6 +386,29 @@ class CompressionTest {
     val source = writeTestVideo(320, 240, 30, 30)
     val out = VideoProcessing.compressVideo(context, source, source.length() / 2, 0L, cancel)
     assertEquals(source.absolutePath, out.absolutePath)
+  }
+
+  /** An encoder that dies can leave the transcoder waiting on it for ever. The
+   *  call has to fail anyway, or the module stays busy until the app restarts. */
+  @Test(timeout = 20_000)
+  fun aTranscodeThatStopsMovingFails() {
+    val neverFinishes = FutureTask { }
+    assertThrows(IllegalStateException::class.java) {
+      VideoProcessing.awaitUnlessStalled(neverFinishes, stallSeconds = 2) { "stuck" }
+    }
+    assertTrue("the stalled job was left running", neverFinishes.isCancelled)
+  }
+
+  @Test(timeout = 20_000)
+  fun aSlowTranscodeThatKeepsMovingIsLeftToFinish() {
+    val job = FutureTask { }
+    var frame = 0
+    VideoProcessing.awaitUnlessStalled(job, stallSeconds = 2) {
+      // Finishes well past the limit it would have hit by standing still.
+      if (++frame == 6) job.run()
+      frame
+    }
+    assertTrue(job.isDone && !job.isCancelled)
   }
 
   /** The progress callback is what a caller drives a spinner from, so it has to

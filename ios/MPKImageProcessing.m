@@ -20,6 +20,8 @@ static const CGFloat kMinImageEdge = 64.0;
   CGFloat maxHeight = [options[@"maxHeight"] floatValue];
   CGFloat quality = options[@"quality"] ? [options[@"quality"] floatValue] : 1.0;
 
+  if ([*mime isEqualToString:@"image/gif"]) return path; // re-encoding would drop the animation
+
   BOOL needsWork = maxWidth > 0 || maxHeight > 0 || quality < 1.0 ||
       (forceJpg && ![*mime isEqualToString:@"image/jpeg"]);
   if (!needsWork) return path;
@@ -27,14 +29,15 @@ static const CGFloat kMinImageEdge = 64.0;
   UIImage *image = [UIImage imageWithContentsOfFile:path];
   if (image == nil) return path;
   UIImage *resized = [self image:image scaledToMaxWidth:maxWidth maxHeight:maxHeight];
-  NSData *data = UIImageJPEGRepresentation(resized, quality);
+  BOOL usePng = !forceJpg && [*mime isEqualToString:@"image/png"];
+  NSData *data = usePng ? UIImagePNGRepresentation(resized) : UIImageJPEGRepresentation(resized, quality);
   if (data == nil) return path;
 
-  NSString *jpgPath = [MPKMediaFiles tempPathWithExtension:@"jpg"];
-  if (![data writeToFile:jpgPath atomically:YES]) return path;
+  NSString *output = [MPKMediaFiles tempPathWithExtension:usePng ? @"png" : @"jpg"];
+  if (![data writeToFile:output atomically:YES]) return path;
   [MPKMediaFiles removeIfTemporary:path];
-  *mime = @"image/jpeg";
-  return jpgPath;
+  if (!usePng) *mime = @"image/jpeg";
+  return output;
 }
 
 /// Quality is searched first because it costs no pixels; only when even the
@@ -48,6 +51,8 @@ static const CGFloat kMinImageEdge = 64.0;
   // Over budget, but not by enough to be worth the work the caller asked us to
   // avoid. Returns a file that is still over its budget, deliberately.
   if (minBytes > 0 && size < minBytes) return path;
+  // Re-encoding would drop the animation.
+  if ([[MPKMediaFiles mimeTypeForPath:path] isEqualToString:@"image/gif"]) return path;
 
   UIImage *image = [UIImage imageWithContentsOfFile:path];
   if (image == nil) return path;
@@ -65,7 +70,6 @@ static const CGFloat kMinImageEdge = 64.0;
 
   NSString *output = [MPKMediaFiles tempPathWithExtension:@"jpg"];
   if (![encoded writeToFile:output atomically:YES]) return nil;
-  [MPKMediaFiles removeIfTemporary:path];
   return output;
 }
 
@@ -139,8 +143,12 @@ static const CGFloat kMinImageEdge = 64.0;
   NSDictionary *props =
       (__bridge_transfer NSDictionary *)CGImageSourceCopyPropertiesAtIndex(source, 0, NULL);
   CFRelease(source);
-  return CGSizeMake([props[(NSString *)kCGImagePropertyPixelWidth] floatValue],
-                    [props[(NSString *)kCGImagePropertyPixelHeight] floatValue]);
+  CGFloat width = [props[(NSString *)kCGImagePropertyPixelWidth] floatValue];
+  CGFloat height = [props[(NSString *)kCGImagePropertyPixelHeight] floatValue];
+  // EXIF orientations 5 to 8 are the quarter turns: a portrait iPhone photo is
+  // landscape pixels stored with one of them.
+  BOOL quarterTurn = [props[(NSString *)kCGImagePropertyOrientation] integerValue] >= 5;
+  return quarterTurn ? CGSizeMake(height, width) : CGSizeMake(width, height);
 }
 
 + (nullable NSDictionary *)exifAtPath:(NSString *)path

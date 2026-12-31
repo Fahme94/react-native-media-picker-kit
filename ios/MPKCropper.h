@@ -14,6 +14,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// exactly, a free-form one fits inside without stretching.
 + (UIImage *)outputForCrop:(UIImage *)image options:(NSDictionary *)options;
 
+/// TOCropViewController measures the crop on the photo as the user turned it.
+/// This is where that sits on the photo before turning, `size` being its own.
++ (CGRect)rect:(CGRect)rect onPhotoOfSize:(CGSize)size turnedBy:(NSInteger)angle;
+
 @end
 
 NS_ASSUME_NONNULL_END

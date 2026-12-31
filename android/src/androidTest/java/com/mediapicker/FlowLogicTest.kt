@@ -296,13 +296,14 @@ class FlowLogicTest {
 
   @Test
   fun theCacheExtensionMatchesWhatWillBeWritten() {
-    assertEquals("jpg", MediaFiles.extensionFor("image/png", forceJpg = true))
-    assertEquals("png", MediaFiles.extensionFor("image/png", forceJpg = false))
-    assertEquals("gif", MediaFiles.extensionFor("image/gif", forceJpg = false))
-    assertEquals("mp4", MediaFiles.extensionFor("video/mp4", forceJpg = true))
+    assertEquals("jpg", MediaFiles.extensionFor("image/jpeg"))
+    assertEquals("png", MediaFiles.extensionFor("image/png"))
+    assertEquals("gif", MediaFiles.extensionFor("image/gif"))
+    assertEquals("heic", MediaFiles.extensionFor("image/heic"))
+    assertEquals("mp4", MediaFiles.extensionFor("video/mp4"))
     // The real extensions, not the MIME subtype: a .mov must not be reported as
     // "IMG_0001.quicktime" to a backend that checks extensions.
-    assertEquals("mov", MediaFiles.extensionFor("video/quicktime", forceJpg = true))
+    assertEquals("mov", MediaFiles.extensionFor("video/quicktime"))
   }
 
   @Test

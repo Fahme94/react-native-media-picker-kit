@@ -15,8 +15,9 @@ import com.facebook.react.bridge.ReadableMap
 internal class GalleryPicker(private val context: Context) {
 
   companion object {
-    // PickMultipleVisualMedia rejects unbounded requests, so "unlimited" is capped.
-    private const val UNLIMITED_CAP = 100
+    // The most the photo picker allows. PickMultipleVisualMedia throws above it,
+    // so it caps "unlimited" and any larger limit alike.
+    private const val MAX_ITEMS = 100
     // MediaStore.EXTRA_PICKER_PRE_SELECTION_URIS, spelled out so compileSdk can
     // stay below 36. It reached the photo picker in SDK extension R-15, which
     // Play system updates bring to Android 11+, not only to Android 16.
@@ -83,7 +84,7 @@ internal class GalleryPicker(private val context: Context) {
       return if (limit == 1) {
         ActivityResultContracts.PickVisualMedia().createIntent(activity, request)
       } else {
-        val max = if (limit <= 0) UNLIMITED_CAP else limit
+        val max = if (limit <= 0) MAX_ITEMS else limit.coerceAtMost(MAX_ITEMS)
         ActivityResultContracts.PickMultipleVisualMedia(max).createIntent(activity, request).apply {
           // A picker too old to know the extra ignores it.
           putExtra(EXTRA_PICK_IN_ORDER, true)
@@ -139,28 +140,9 @@ internal class GalleryPicker(private val context: Context) {
   /** Copy one pick out of the picker's grant and into a file this module owns. */
   fun copyIn(uri: Uri, options: ReadableMap): Processed {
     val mime = MediaFiles.mimeType(context, uri)
-    val forceJpg = options.flag("forceJpg", true)
-    val extension = MediaFiles.extensionFor(mime, forceJpg)
+    val extension = MediaFiles.extensionFor(mime)
     val name = MediaFiles.displayName(context, uri, "media.$extension")
-
-    var file = MediaFiles.copyToCache(context, uri, extension)
-
-    if (!MediaFiles.isVideo(mime)) {
-      file = ImageProcessing.processImage(
-        context = context,
-        source = file,
-        mime = mime,
-        maxWidth = options.intOr("maxWidth", 0),
-        maxHeight = options.intOr("maxHeight", 0),
-        quality = options.doubleOr("quality", 1.0),
-        forceJpg = forceJpg
-      )
-    }
-
-    val finalMime = if (!MediaFiles.isVideo(mime) && forceJpg && mime != "image/gif") "image/jpeg" else mime
-    // The gallery's display name still carries the source extension, so a
-    // re-encoded PNG would be reported as "shot.png" while both the file on
-    // disk and `type` say JPEG. Report the extension the bytes actually have.
-    return Processed(file, finalMime, MediaFiles.withExtension(name, file.extension))
+    val file = MediaFiles.copyToCache(context, uri, extension)
+    return ImageProcessing.process(context, file, mime, name, options)
   }
 }
