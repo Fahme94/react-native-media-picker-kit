@@ -243,6 +243,14 @@ describe('cropImage', () => {
     expect(native.cropImage).not.toHaveBeenCalled();
   });
 
+  it('checks the shared rules', async () => {
+    await expect(cropImage('file:///a.jpg', { quality: 5 })).resolves.toMatchObject({
+      errorCode: 'invalid_options',
+      errorMessage: 'quality must be between 0 and 1',
+    });
+    expect(native.cropImage).not.toHaveBeenCalled();
+  });
+
   it('sends the path with cropping turned on', async () => {
     await cropImage('file:///a.jpg', { cropWidth: 300, cropHeight: 300 });
 

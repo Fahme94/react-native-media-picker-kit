@@ -31,6 +31,37 @@ and error codes only change in a major version.
   picker was opened from, left the module stuck on `picker_busy` in the same way. The call now resolves as a
   cancel. See [Opening the picker from a modal](docs/troubleshooting.md#ios-the-picker-closes-as-soon-as-it-opens).
   ([#8](https://github.com/Fahme94/react-native-media-picker-kit/issues/8))
+- iOS: `cropping: true` with `writeTempFile: false` closed the app on a gallery pick.
+- Android: a photo too large for the memory the app is given closed the app. The call now resolves with an error.
+- Android: when the phone's video encoder failed part-way through a clip, the promise could stay pending and every
+  later call resolved with `picker_busy` until the app was restarted. The call now resolves with `compress_failed`
+  after 30 seconds without progress.
+- Android 12+: a very detailed clip could fail with `compress_failed` on a budget it had room for. The system keeps
+  an encoder above a minimum quality, so a lower bitrate alone did not shrink the clip. Up to four passes now run
+  instead of two, each with a smaller frame.
+- iOS: `width` and `height` of a portrait photo were swapped, on a shot and on a pick that kept its EXIF rotation.
+- iOS: with `cropping: true`, a gallery pick was compressed to `maxImageFileSize` before the crop screen as well
+  as after it, so the user cropped a degraded photo. The result could also carry a `compressionSkipped` that was
+  about the photo before the crop.
+- Android: a crop that failed resolved as a cancel. It is now `crop_failed`, and `cropImage` on a file that is
+  missing or not an image is `cannot_process_asset`, as on iOS.
+- `compressMedia` deleted the file it was given when that was an asset from an earlier pick.
+- `cropRect` is measured on the photo as it was picked, upright, on both platforms. Android measured a portrait
+  photo on its unrotated pixels, and iOS measured on the photo as turned in the crop screen.
+- Android: mirrored photos (EXIF orientations 2, 4, 5 and 7) came out mirrored or on their side when re-encoded.
+- Android: transparent areas turned black when a PNG was converted to JPEG. They are white, as on iOS.
+- Android: a `selectionLimit` above 100 failed to open the photo picker. It is now capped at 100.
+- Android: `fileName`, `uri` and `type` did not match the file for a GIF (named `.jpg`), a HEIC with
+  `forceJpg: false` (named `.jpg`), and a WebP or HEIC resized with `forceJpg: false` (typed as the original).
+- Android 7: a picked `.mov` was renamed `.qt`.
+- Android: `cropImage`, `compressMedia` and `cleanTempFiles` did not find a file given as a percent-encoded URI.
+  iOS did not find one given as an unencoded URI with a `%` in it.
+- iOS: GIFs are left alone, as documented and as on Android. They were converted to a still JPEG.
+- iOS: a PNG resized with `forceJpg: false` stays a PNG, as on Android.
+- A picked file that is not a readable image resolves with `cannot_process_asset` instead of an asset without a
+  size, unless `forceJpg` is `false`. An empty file always does, a video included.
+- `cropImage` checks its options like every other call, so `quality: 5` is `invalid_options`.
+- The copy a photo was cropped from is removed after the crop, and after a cancelled one.
 
 ## [1.0.2] - 2026-12-21
 

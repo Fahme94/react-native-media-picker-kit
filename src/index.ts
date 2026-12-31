@@ -209,6 +209,8 @@ export async function cropImage(
   options: Omit<PickerOptions, 'mediaType' | 'selectionLimit' | 'cropping'> = {}
 ): Promise<PickerResult> {
   if (!path) return fail('path is required', 'invalid_options');
+  const invalid = validate(options);
+  if (invalid) return fail(invalid, 'invalid_options');
 
   try {
     const raw = await NativeMediaPicker.cropImage({

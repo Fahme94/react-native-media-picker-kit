@@ -94,7 +94,10 @@ internal class Cropper(private val context: Context) {
     val path = result.uriContent?.path
       ?: throw IllegalStateException("Cropper returned no file")
 
-    val cropRect = result.cropRect?.let {
+    // The cropper measures on the stored pixels, while the photo is reported and
+    // seen upright.
+    val source = result.originalUri?.path?.let(::File)
+    val cropRect = result.cropRect?.let { if (source == null) it else ImageProcessing.upright(it, source) }?.let {
       Arguments.createMap().apply {
         putInt("x", it.left)
         putInt("y", it.top)

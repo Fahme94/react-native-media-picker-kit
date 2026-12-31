@@ -12,7 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Re-encode to H.264/AAC at a bitrate the clip's own duration can afford.
 /// Returns the original untouched when it already fits, is under `minBytes`, or
 /// `isCancelled` turns true part-way; nil when even the floor bitrate cannot get
-/// under the budget.
+/// under the budget. The original is left in place.
 + (nullable NSString *)compressVideoAtPath:(NSString *)path
                                 toMaxBytes:(unsigned long long)maxBytes
                                   minBytes:(unsigned long long)minBytes

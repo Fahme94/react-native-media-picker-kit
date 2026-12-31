@@ -70,7 +70,7 @@ Nothing here throws, so the `try`/`catch` and the cancel-code string match go aw
 | `width`, `height` | `cropWidth`, `cropHeight` | Exact output size, the same on both platforms. See [Cropping](cropping.md#output-size). |
 | `freeStyleCropEnabled` | `freeStyleCropEnabled` | |
 | `cropperCircleOverlay` | `cropperCircleOverlay` | |
-| `cropperToolbarTitle`, `cropperToolbarColor`, `cropperActiveWidgetColor`, `cropperChooseText`, `cropperCancelText` | Same names | `cropperCancelText` is iOS only |
+| `cropperToolbarTitle`, `cropperToolbarColor`, `cropperActiveWidgetColor`, `cropperChooseText`, `cropperCancelText` | Same names | The two colours are Android only, `cropperCancelText` is iOS only |
 | `compressImageMaxWidth`, `compressImageMaxHeight` | `maxWidth`, `maxHeight` | |
 | `compressImageQuality` | `quality` | 0 to 1 |
 | `forceJpg` | `forceJpg` | **Defaults to `true` here.** Pass `false` to keep HEIC and PNG. |
@@ -118,5 +118,5 @@ Once nothing imports image-crop-picker:
 - Remove any `READ_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES` or `READ_MEDIA_VIDEO` permission you
   declared for the picker. This library picks without them, and Google Play asks apps without a
   core need for broad photo access not to declare them.
-- On iOS, drop `NSPhotoLibraryUsageDescription` unless you use `includeExtra`. Keep
-  `NSCameraUsageDescription`. See [Permissions](permissions.md).
+- On iOS, nothing prompts for the photo library any more, but keep `NSPhotoLibraryUsageDescription`,
+  which App Store Connect may ask for, and `NSCameraUsageDescription`. See [Permissions](permissions.md).

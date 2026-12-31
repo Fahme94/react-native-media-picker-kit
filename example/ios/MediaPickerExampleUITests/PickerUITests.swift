@@ -6,9 +6,20 @@ import XCTest
 final class PickerUITests: XCTestCase {
   var app: XCUIApplication!
 
+  private static var waitedForPhotos = false
+
   override func setUpWithError() throws {
     continueAfterFailure = false
     app = XCUIApplication()
+    launch()
+    if !Self.waitedForPhotos {
+      Self.waitedForPhotos = true
+      waitForPhotos()
+      launch() // so that no test finds this pick's result on screen
+    }
+  }
+
+  private func launch() {
     app.launch()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60))
     // The module registers at import time, so this text only appears if the
@@ -27,6 +38,29 @@ final class PickerUITests: XCTestCase {
   }
 
   // MARK: - helpers
+
+  /// A simulator that has just started can open the gallery before iOS has
+  /// registered the service its photos come from, and a pick made then gets a
+  /// file that cannot be read. On iOS 18.5 in CI the service came 43 seconds after
+  /// the pick. Only that error is waited out: anything else is left for the tests
+  /// to report.
+  private func waitForPhotos() {
+    let start = Date()
+    var picks = 0
+    while Date().timeIntervalSince(start) < 180 {
+      tap("Photo")
+      tapPickerCell(0)
+      picks += 1
+      let result = resultObject(in: resultText(containing: "\"didCancel\"", timeout: 45))
+      guard let result, result["errorCode"] as? String == "cannot_process_asset" else {
+        print("PHOTOS: ready after \(Int(Date().timeIntervalSince(start))) s and \(picks) pick(s)")
+        return
+      }
+      print("PHOTOS: not ready, \(result["errorMessage"] ?? "no message")")
+      sleep(5)
+    }
+    XCTFail("iOS still gave no readable photo after \(picks) picks in 3 minutes")
+  }
 
   /// React Native renders touchables as generic accessibility containers rather
   /// than buttons, so fall through the element types until one matches.
@@ -76,7 +110,15 @@ final class PickerUITests: XCTestCase {
   }
 
   private func report(_ name: String, _ json: String?) {
-    print("RESULT[\(name)]: \(json ?? "<none>")")
+    print("RESULT[\(name)]: \(json ?? "<none>, \(onScreen)")")
+  }
+
+  /// Tells a tap the gallery missed apart from a call that is still running, or
+  /// that resolved with something the test was not waiting for.
+  private var onScreen: String {
+    let gallery = app.images["PXGGridLayout-Info"].firstMatch.exists ? "open" : "closed"
+    let log = resultText(containing: "running…", timeout: 1) ?? resultText(containing: "\"didCancel\"", timeout: 1)
+    return "gallery \(gallery), app shows: \(log ?? "no call")"
   }
 
   // MARK: - tests
@@ -98,7 +140,7 @@ final class PickerUITests: XCTestCase {
 
     // TOCropViewController's confirm button carries the cropperChooseText option.
     let choose = app.buttons["Choose"]
-    XCTAssertTrue(choose.waitForExistence(timeout: 30), "cropper never appeared")
+    XCTAssertTrue(choose.waitForExistence(timeout: 30), "cropper never appeared, \(onScreen)")
     choose.tap()
 
     let json = resultText(containing: "cropRect", timeout: 45)
@@ -158,7 +200,7 @@ final class PickerUITests: XCTestCase {
     tapPickerCell(0)
 
     let choose = app.buttons["Choose"]
-    XCTAssertTrue(choose.waitForExistence(timeout: 30), "cropper never appeared")
+    XCTAssertTrue(choose.waitForExistence(timeout: 30), "cropper never appeared, \(onScreen)")
     choose.tap()
 
     let json = nextResult(after: nil, containing: "cropRect")
@@ -196,13 +238,18 @@ final class PickerUITests: XCTestCase {
   }
 
   /// Drags the gallery's sheet by its top edge, holding at the end so that the
-  /// distance decides whether it closes and not the speed.
+  /// distance decides whether it closes and not the speed. The edge is found from
+  /// the switch under it: on an iPad the app's frame does not say where on the
+  /// screen its window is, so a point measured from the app can miss the window.
   private func dragGallery(to y: CGFloat) {
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.085))
-      .press(forDuration: 0.05,
-             thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)),
-             withVelocity: .default,
-             thenHoldForDuration: 0.3)
+    let albums = app.segmentedControls.firstMatch
+    let edge = albums.exists
+      ? albums.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -2))
+      : app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.085))
+    edge.press(forDuration: 0.05,
+               thenDragTo: edge.withOffset(CGVector(dx: 0, dy: y * app.frame.height - edge.screenPoint.y)),
+               withVelocity: .default,
+               thenHoldForDuration: 0.3)
   }
 
   /// PHPicker loads a multi-selection concurrently, so this proves the assets

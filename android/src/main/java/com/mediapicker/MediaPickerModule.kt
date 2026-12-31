@@ -40,6 +40,9 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
   private val camera = CameraCapture(reactContext)
   private val cropper = Cropper(reactContext)
 
+  // What runs here catches Throwable rather than Exception. A photo too large for
+  // the memory the app is given fails with an OutOfMemoryError, and one that got
+  // off this thread would close the app instead of failing the call.
   private val worker = Executors.newSingleThreadExecutor()
 
   private val pending = PendingCall()
@@ -124,8 +127,13 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
       return finish(Results.error(ErrorCode.INVALID_OPTIONS, "path is required"))
     }
 
+    val file = MediaFiles.fileAt(path)
+    if (ImageProcessing.imageDimensions(file).first <= 0) {
+      return finish(Results.error(ErrorCode.CANNOT_PROCESS_ASSET, "Could not read the image"))
+    }
+
     pending.originalUri = path
-    startCrop(activity, Uri.fromFile(File(path.removePrefix("file://"))), options)
+    startCrop(activity, Uri.fromFile(file), options)
   }
 
   override fun compressMedia(options: ReadableMap, promise: Promise) {
@@ -137,7 +145,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
     // No UI, so this neither claims the picker slot nor minds that one is open.
     worker.execute {
       try {
-        val file = File(path.removePrefix("file://"))
+        val file = MediaFiles.fileAt(path)
         if (!file.exists()) {
           return@execute promise.resolve(
             Results.error(ErrorCode.CANNOT_PROCESS_ASSET, "There is no file at $path")
@@ -151,8 +159,10 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
         }
 
         val processed = try {
-          withCancellation { compressToBudget(Processed(file, mime, file.name), options) }
-        } catch (e: Exception) {
+          withCancellation {
+            compressToBudget(Processed(file, mime, file.name), options, replaces = false)
+          }
+        } catch (e: Throwable) {
           return@execute promise.resolve(
             Results.error(ErrorCode.COMPRESS_FAILED, e.message ?: "Could not compress the media")
           )
@@ -161,7 +171,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
         val assets = Arguments.createArray()
         assets.pushMap(Results.asset(processed, path, options, null))
         promise.resolve(Results.success(assets))
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         promise.resolve(
           Results.error(ErrorCode.CANNOT_PROCESS_ASSET, e.message ?: "Could not read the file")
         )
@@ -180,7 +190,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
       try {
         MediaFiles.deleteTemp(reactContext, path)
         promise.resolve(null)
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         promise.reject("clean_failed", e.message, e)
       }
     }
@@ -205,7 +215,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
       try {
         val files = selection.fresh.map { uri -> gallery.copyIn(uri, options) }
         deliver(files, selection.fresh.map { it.toString() }, options, selection.deselected)
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         finish(Results.error(ErrorCode.CANNOT_PROCESS_ASSET, e.message ?: "Could not read the selected media"))
       }
     }
@@ -275,7 +285,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
         val processed = camera.result(output, isVideo, data, options)
           ?: return@execute finish(Results.cancelled())
         deliver(listOf(processed), listOf(null), options)
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         finish(Results.error(ErrorCode.CANNOT_PROCESS_ASSET, e.message ?: "Could not read the capture"))
       }
     }
@@ -292,19 +302,29 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
   }
 
   private fun handleCropResult(resultCode: Int, data: Intent?) {
-    if (resultCode != Activity.RESULT_OK || data == null) {
+    // The caller never learns of the photo from before the crop, so it could not
+    // clean it up either.
+    val source = pending.cropSource
+
+    // The cropper reports a failure with a code of its own, neither OK nor CANCELED.
+    if (resultCode == Activity.RESULT_CANCELED || data == null) {
+      source?.delete()
       return finish(Results.cancelled())
     }
 
     val options = pending.options ?: return finish(Results.error(ErrorCode.OTHERS, "Lost picker options"))
     worker.execute {
       try {
-        val cropped = cropper.result(resultCode, data)
+        val cropped = try {
+          cropper.result(resultCode, data)
+        } finally {
+          source?.delete()
+        }
         val processed = try {
           withCancellation {
             compressToBudget(Processed(cropped.file, "image/jpeg", cropped.file.name), options)
           }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
           return@execute finish(
             Results.error(ErrorCode.COMPRESS_FAILED, e.message ?: "Could not compress the image")
           )
@@ -312,7 +332,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
         val assets = Arguments.createArray()
         assets.pushMap(Results.asset(processed, pending.originalUri, options, cropped.cropRect))
         finish(Results.success(assets))
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         finish(Results.error(ErrorCode.CROP_FAILED, e.message ?: "Cropping failed"))
       }
     }
@@ -335,6 +355,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
       val activity = reactApplicationContext.currentActivity
         ?: return finish(Results.error(ErrorCode.OTHERS, "No foreground activity"))
       pending.originalUri = originalUris.firstOrNull()
+      pending.cropSource = files[0].file
       activity.runOnUiThread {
         startCrop(activity, Uri.fromFile(files[0].file), options)
       }
@@ -347,7 +368,7 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
           compressToBudget(processed, options, index, files.size)
         }
       }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
       return finish(Results.error(ErrorCode.COMPRESS_FAILED, e.message ?: "Could not compress the media"))
     }
 
@@ -374,13 +395,15 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
   /**
    * The last thing that happens to an asset before it is reported: shrink it
    * under the caller's byte budget. Deliberately after processImage() and after
-   * any crop, so the size it measures is the size that gets uploaded.
+   * any crop, so the size it measures is the size that gets uploaded. [replaces]
+   * is false when the file is the caller's own and has to stay where it is.
    */
   private fun compressToBudget(
     processed: Processed,
     options: ReadableMap,
     index: Int = 0,
-    total: Int = 1
+    total: Int = 1,
+    replaces: Boolean = true
   ): Processed {
     val isVideo = MediaFiles.isVideo(processed.mime)
     val minBytes = options.longOr("minimumFileSizeForCompress")
@@ -419,6 +442,8 @@ class MediaPickerModule(private val reactContext: ReactApplicationContext) :
         }
       )
     }
+
+    if (replaces) processed.file.delete()
 
     // Compressing always lands on JPEG or MP4, and the reported name has to
     // follow the bytes the same way it does after a re-encode.

@@ -71,27 +71,31 @@ object MediaFiles {
     return "$base.$extension"
   }
 
-  fun extensionFor(mime: String, forceJpg: Boolean): String = when {
-    // The platform's table rather than the MIME subtype, which is not always an
-    // extension: video/quicktime is a .mov and video/3gpp a .3gp.
-    mime.startsWith("video/") ->
-      MimeTypeMap.getSingleton().getExtensionFromMimeType(mime.substringBefore(';')) ?: "mp4"
-    forceJpg -> "jpg"
-    mime == "image/png" -> "png"
-    mime == "image/webp" -> "webp"
-    mime == "image/gif" -> "gif"
-    else -> "jpg"
+  /**
+   * The platform's table rather than the MIME subtype, which is not always an
+   * extension: video/3gpp is a .3gp. Pinned where versions of it disagree: before
+   * API 28 it has no HEIC, and it lists QuickTime as .qt.
+   */
+  fun extensionFor(mime: String): String = when (val type = mime.substringBefore(';')) {
+    "image/jpeg" -> "jpg"
+    "image/heic" -> "heic"
+    "image/heif" -> "heif"
+    "video/quicktime" -> "mov"
+    else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(type)
+      ?: if (isVideo(type)) "mp4" else "jpg"
   }
 
   fun base64(file: File): String = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
 
   /**
-   * Replacing a file means dropping the one it replaced — but compressMedia()
-   * takes any path the caller hands it, so only this module's own cache files
-   * are ever removed.
+   * The file a caller means by a path or a `file://` URI. This module's own URIs
+   * are plain paths, while other libraries percent-encode theirs, so the decoded
+   * spelling is tried when nothing is at the literal one.
    */
-  internal fun deleteIfOurs(context: Context, file: File) {
-    if (isInCacheDir(context, file)) file.delete()
+  fun fileAt(path: String): File {
+    val literal = File(path.removePrefix("file://"))
+    if (literal.exists() || !path.startsWith("file://")) return literal
+    return Uri.parse(path).path?.let(::File) ?: literal
   }
 
   fun deleteTemp(context: Context, path: String) {
@@ -100,7 +104,7 @@ object MediaFiles {
       dir.listFiles()?.forEach { it.delete() }
       return
     }
-    val file = File(path.removePrefix("file://"))
+    val file = fileAt(path)
     // Only ever delete inside our own cache dir.
     if (isInCacheDir(context, file)) file.delete()
   }

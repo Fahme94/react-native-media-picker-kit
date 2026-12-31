@@ -48,8 +48,9 @@ export interface PickerOptions {
   /** Default 'photo'. */
   mediaType?: MediaType;
   /**
-   * Default 1. Use 0 for unlimited (iOS 14+ / Android 13+). With `preselected`
-   * this is the total the caller can hold, preselected items included.
+   * Default 1. Use 0 for unlimited. The Android photo picker allows 100 at most,
+   * whatever is asked for. With `preselected` this is the total the caller can
+   * hold, preselected items included.
    */
   selectionLimit?: number;
   /**
@@ -78,7 +79,7 @@ export interface PickerOptions {
   maxHeight?: number;
   /** JPEG quality 0..1. Default 1 (no re-encode unless resizing). */
   quality?: number;
-  /** Convert HEIC/HEIF/PNG output to JPEG. Default true. */
+  /** Convert HEIC/HEIF/PNG output to JPEG. Default true. GIFs are always left alone. */
   forceJpg?: boolean;
 
   /**
@@ -149,10 +150,10 @@ export interface PickerOptions {
    * whatever the system is set to. Default 'system'.
    */
   cropperTheme?: CropperTheme;
-  /** Hex, e.g. '#424242'. Android toolbar / iOS accent. '#000000' when `cropperTheme` is `dark`. */
+  /** Android only. Hex, e.g. '#424242'. The toolbar. '#000000' when `cropperTheme` is `dark`. */
   cropperToolbarColor?: string;
   /**
-   * Hex. Tints the Android toolbar icons, and with `cropperTheme: 'dark'` also
+   * Android only. Hex. Tints the toolbar icons, and with `cropperTheme: 'dark'` also
    * the confirm label, the crop corners and the spinner. Default '#FFFFFF'.
    */
   cropperActiveWidgetColor?: string;
@@ -205,7 +206,7 @@ export type CompressOptions = Pick<
 /**
  * Why an asset came back without being compressed. Present only when the file
  * is over its budget, so `compressionSkipped == null` means the budget was met
- * (or none was set).
+ * (or none was set, or the file is a GIF, which is never compressed).
  */
 export type CompressionSkipped = 'below_minimum' | 'cancelled';
 
@@ -242,7 +243,8 @@ export interface Asset {
   cropRect?: { x: number; y: number; width: number; height: number };
   /**
    * Set only when the file is over its budget because compression was skipped
-   * or stopped. Absent means the budget was met, or none was asked for.
+   * or stopped. Absent means the budget was met, or none was asked for. The one
+   * exception is a GIF, which is never compressed: compare its `fileSize`.
    */
   compressionSkipped?: CompressionSkipped;
 }

@@ -13,6 +13,7 @@ jest.mock('react-native-media-picker-kit', () => {
   return {
     MediaType: {photo: 'photo', video: 'video', mixed: 'mixed'},
     CameraType: {back: 'back', front: 'front'},
+    CropperTheme: {system: 'system', dark: 'dark'},
     pickMedia: jest.fn(() => cancelled),
     captureMedia: jest.fn(() => cancelled),
     compressMedia: jest.fn(() => cancelled),

@@ -21,6 +21,8 @@ internal class PendingCall {
     private set
   var pick: GalleryPicker.Plan? = null
   var originalUri: String? = null
+  /** This module's own copy of the photo being cropped; null for a cropImage call. */
+  var cropSource: File? = null
   var captureFile: File? = null
   var captureIsVideo = false
 
@@ -41,6 +43,7 @@ internal class PendingCall {
       options = null
       pick = null
       originalUri = null
+      cropSource = null
       captureFile = null
       captureIsVideo = false
       held

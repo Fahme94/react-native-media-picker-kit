@@ -72,10 +72,10 @@ npx expo prebuild
 
 | | Minimum | Tested on |
 |---|---|---|
-| React Native | 0.79, New Architecture on (`newArchEnabled=true`) | 0.79 (example app, CI), 0.86 |
-| Expo | SDK 53, development build | SDK 57 |
-| iOS | 15.1 | iOS 18 and 26 simulators |
-| Android | `minSdkVersion` 24 | API 31, 34 (CI) and 36 emulators |
+| React Native | 0.79, New Architecture on (`newArchEnabled=true`) | 0.79 (example app, CI), 0.86, 0.88, 0.89 |
+| Expo | SDK 53, development build | SDK 57, 58 |
+| iOS | 15.1 | iOS 18, 26 and 27 simulators |
+| Android | `minSdkVersion` 24 | API 24 to 31, 34 (CI) and 36 emulators |
 
 There is no legacy-architecture fallback, and Expo Go cannot load it. See [Expo](docs/expo.md).
 [`preselected`](docs/preselection.md) is the one feature that depends on the OS version: it shows ticks

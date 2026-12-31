@@ -280,6 +280,7 @@ RCT_EXPORT_MODULE()
       [self reportProgress:p index:0 total:1];
     }
                                             cancel:cancel
+                                          replaces:NO
                                            skipped:&skipped];
     [self endCompression:cancel];
     if (compressed == nil) {
@@ -349,6 +350,18 @@ RCT_EXPORT_MODULE()
     return;
   }
 
+  // A photo on its way to the cropper is not the output yet: the budget and base64
+  // are for what the crop leaves, and the cropper needs a file to read.
+  BOOL cropping = [options[@"cropping"] boolValue];
+  NSMutableDictionary *pickOptions = [options mutableCopy];
+  if (cropping) {
+    [pickOptions addEntriesFromDictionary:@{
+      @"maxImageFileSize": @0,
+      @"includeBase64": @NO,
+      @"writeTempFile": @YES,
+    }];
+  }
+
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     // The picks load concurrently and finish in any order, so each one lands in
     // its own slot: the assets come back in the order the user picked them.
@@ -362,7 +375,7 @@ RCT_EXPORT_MODULE()
     for (NSUInteger idx = 0; idx < results.count; idx++) {
       dispatch_group_enter(group);
       [self processResult:results[idx]
-                  options:options
+                  options:pickOptions
                     index:idx
                     total:results.count
                    cancel:cancel
@@ -394,15 +407,18 @@ RCT_EXPORT_MODULE()
     }
 
     BOOL isSingleImage = assets.count == 1 && [assets[0][@"type"] hasPrefix:@"image/"];
-    if ([options[@"cropping"] boolValue] && isSingleImage) {
+    if (cropping && isSingleImage) {
       UIImage *image = [UIImage imageWithContentsOfFile:[MPKMediaFiles pathFromURI:assets[0][@"uri"]]];
-      if (image != nil) {
-        self.pendingCropAsset = [assets[0] mutableCopy];
-        dispatch_async(dispatch_get_main_queue(), ^{
-          [self presentCropperWithImage:image options:options];
-        });
+      if (image == nil) {
+        [self finishWith:[MPKResults errorWithCode:MPKErrorCannotProcessAsset
+                                           message:@"Could not read the image"]];
         return;
       }
+      self.pendingCropAsset = [assets[0] mutableCopy];
+      dispatch_async(dispatch_get_main_queue(), ^{
+        [self presentCropperWithImage:image options:options];
+      });
+      return;
     }
 
     [self finishWith:[MPKResults successWithAssets:assets deselected:deselected]];
@@ -423,6 +439,13 @@ RCT_EXPORT_MODULE()
                     completion:^(NSString *path, NSString *fileName, BOOL isVideo, NSString *error) {
     if (path == nil) {
       completion(nil, MPKErrorCannotProcessAsset, error);
+      return;
+    }
+    // forceJpg promises a JPEG, which cannot be made of a file that does not decode.
+    BOOL forceJpg = options[@"forceJpg"] == nil || [options[@"forceJpg"] boolValue];
+    if (!isVideo && forceJpg && [MPKImageProcessing dimensionsAtPath:path].width <= 0) {
+      [MPKMediaFiles removeIfTemporary:path];
+      completion(nil, MPKErrorCannotProcessAsset, @"Could not read the image");
       return;
     }
 
@@ -579,6 +602,7 @@ RCT_EXPORT_MODULE()
                                          options:options
                                         progress:nil
                                           cancel:cancel
+                                        replaces:YES
                                          skipped:&skipped];
   if (compressed == nil) {
     *compressionError = @"Could not compress the image below maxImageFileSize";
@@ -616,6 +640,7 @@ RCT_EXPORT_MODULE()
     [self reportProgress:p index:index total:total];
   }
                                           cancel:cancel
+                                        replaces:YES
                                          skipped:&skipped];
   if (compressed == nil) {
     *compressionError = @"Could not compress the video below maxVideoFileSize";
@@ -656,12 +681,14 @@ RCT_EXPORT_MODULE()
 
 /// Dispatches to the right encoder for the media, and is a no-op when the
 /// caller set no budget or the file already fits. Returns nil when the budget
-/// cannot be met at all.
+/// cannot be met at all. `replaces` is NO when the file is the caller's own and
+/// has to stay where it is.
 - (nullable NSString *)compressedPathFor:(NSString *)path
                                     mime:(NSString *)mime
                                  options:(NSDictionary *)options
                                 progress:(nullable void (^)(double))progress
                                   cancel:(NSProgress *)cancel
+                                replaces:(BOOL)replaces
                                  skipped:(NSString *_Nullable *_Nullable)skipped
 {
   BOOL isVideo = [mime hasPrefix:@"video/"];
@@ -677,6 +704,9 @@ RCT_EXPORT_MODULE()
                                        progress:progress
                                     isCancelled:^BOOL { return cancel.cancelled; }]
       : [MPKImageProcessing compressImageAtPath:path toMaxBytes:budget minBytes:minBytes];
+  if (replaces && result != nil && ![result isEqualToString:path]) {
+    [MPKMediaFiles removeIfTemporary:path];
+  }
 
   // Unchanged and already inside its budget is the ordinary case; unchanged
   // while still over it means the work was declined, and the caller needs to
@@ -739,6 +769,9 @@ RCT_EXPORT_MODULE()
 
   NSDictionary *options = self.pendingOptions ?: @{};
   NSMutableDictionary *pending = self.pendingCropAsset;
+  if (angle != 0) {
+    cropRect = [MPKCropper rect:cropRect onPhotoOfSize:cropViewController.image.size turnedBy:angle];
+  }
 
   // Encoding, and now a compression search on top of it, are far too much work
   // for the main thread the cropper calls back on.
@@ -770,11 +803,7 @@ RCT_EXPORT_MODULE()
     return;
   }
 
-  // The pre-crop temp file is now dead weight.
-  NSString *previous = pending[@"uri"];
-  if ([previous isKindOfClass:[NSString class]]) {
-    [MPKMediaFiles removeIfTemporary:[MPKMediaFiles pathFromURI:previous]];
-  }
+  [self discardPreCropFileOf:pending];
 
   // Compressing comes after cropping, so the budget covers the cropped result
   // rather than the larger frame it was taken from.
@@ -784,41 +813,47 @@ RCT_EXPORT_MODULE()
                                          options:options
                                         progress:nil
                                           cancel:cancel
+                                        replaces:YES
                                          skipped:&skipped];
   if (compressed == nil) {
     [self finishWith:[MPKResults errorWithCode:MPKErrorCompressFailed
                                        message:@"Could not compress the image below maxImageFileSize"]];
     return;
   }
-  path = compressed;
-  CGSize dimensions = [MPKImageProcessing dimensionsAtPath:path];
-
-  NSMutableDictionary *asset = pending ?: [NSMutableDictionary dictionary];
-  asset[@"uri"] = [@"file://" stringByAppendingString:path];
-  asset[@"type"] = @"image/jpeg";
-  asset[@"fileName"] = path.lastPathComponent;
-  asset[@"fileSize"] = @([MPKMediaFiles fileSizeAtPath:path]);
-  asset[@"width"] = @(dimensions.width);
-  asset[@"height"] = @(dimensions.height);
+  NSMutableDictionary *asset = [MPKResults assetForPath:compressed
+                                               fileName:compressed.lastPathComponent
+                                                   mime:@"image/jpeg"
+                                                options:options
+                                        assetIdentifier:nil
+                                                  extra:nil];
+  // What the photo was before the crop, which the cropped file no longer says.
+  for (NSString *key in @[@"originalPath", @"id", @"exif"]) {
+    if (pending[key] != nil) asset[key] = pending[key];
+  }
   asset[@"cropRect"] = @{
     @"x": @(cropRect.origin.x),
     @"y": @(cropRect.origin.y),
     @"width": @(cropRect.size.width),
     @"height": @(cropRect.size.height)
   };
-  if ([options[@"includeBase64"] boolValue]) {
-    NSData *finalData = [NSData dataWithContentsOfFile:path];
-    if (finalData) asset[@"base64"] = [finalData base64EncodedStringWithOptions:0];
-  }
   if (skipped) asset[@"compressionSkipped"] = skipped;
 
   [self finishWith:[MPKResults successWithAssets:@[asset] deselected:nil]];
+}
+
+/// The copy a pick was cropped from. The caller never learns of it, so it could
+/// not clean it up either. A cropImage call has none: its file is the caller's.
+- (void)discardPreCropFileOf:(nullable NSDictionary *)pending
+{
+  NSString *uri = pending[@"uri"];
+  if (uri != nil) [MPKMediaFiles removeIfTemporary:[MPKMediaFiles pathFromURI:uri]];
 }
 
 - (void)cropViewController:(TOCropViewController *)cropViewController
         didFinishCancelled:(BOOL)cancelled
 {
   [self close:cropViewController];
+  [self discardPreCropFileOf:self.pendingCropAsset];
   [self finishWith:[MPKResults cancelled]];
 }
 

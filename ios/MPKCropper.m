@@ -42,4 +42,16 @@
       : [MPKImageProcessing image:image resizedExactlyToWidth:cropWidth height:cropHeight];
 }
 
++ (CGRect)rect:(CGRect)rect onPhotoOfSize:(CGSize)size turnedBy:(NSInteger)angle
+{
+  CGAffineTransform turn = CGAffineTransformMakeRotation(angle * M_PI / 180.0);
+  // Turning is around the corner, which leaves the photo beside it.
+  CGRect turned = CGRectApplyAffineTransform((CGRect){CGPointZero, size}, turn);
+  turn = CGAffineTransformConcat(turn, CGAffineTransformMakeTranslation(-turned.origin.x, -turned.origin.y));
+
+  CGRect source = CGRectApplyAffineTransform(rect, CGAffineTransformInvert(turn));
+  return CGRectMake(round(source.origin.x), round(source.origin.y), round(source.size.width),
+                    round(source.size.height));
+}
+
 @end

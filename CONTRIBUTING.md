@@ -70,7 +70,8 @@ With an emulator booted, from `example/android`:
 ```
 
 - **Library tests** (`android/src/androidTest`) — compression on a real encoder, the call slot and temp-file
-  safety (`SafetyTest`), and the decisions each flow makes once a system screen returns (`FlowLogicTest`).
+  safety (`SafetyTest`), the decisions each flow makes once a system screen returns (`FlowLogicTest`), and the
+  module from the JS call to its result, with the system screens answered by the test (`ModuleTest`).
 - **UI tests** (`example/android/app/src/androidTest`) — drive the example app through the real photo
   picker, cropper and camera, and check the JSON it renders. They run against the release build, so the JS is
   bundled and no Metro is needed, and they write their own photos into MediaStore and remove them after, so
@@ -87,12 +88,14 @@ xcodebuild test -workspace MediaPickerExample.xcworkspace -scheme MediaPickerExa
 ```
 
 - **`MediaPickerExampleUITests`** — XCUITests that drive the real PHPicker, camera and cropper, picking from
-  the sample photos every simulator ships with.
+  the sample photos every simulator ships with. The first test waits until iOS can supply those photos, which
+  can take about a minute on a simulator that has just started.
 - **`MediaPickerCaptureTests`** — unit tests hosted by the app. A simulator renders a camera but has no
   capture pipeline behind it, so its shutter never fires the delegate and everything the module does *after*
   a shot is unreachable from a UI test. These call that delegate directly with the same info dictionaries
   `UIImagePickerController` produces, which runs the real temp-file write, asset builder and crop hand-off.
-  They also cover crop sizing, image processing, the call slot and temp-file safety.
+  Gallery picks go through the picker's delegate method the same way. They also cover crop sizing, image
+  processing, the call slot and temp-file safety.
 
 ## Recording the docs GIFs
 
@@ -153,14 +156,41 @@ No permission prompt in any flow.
 - `cameraType: 'front'` completes, but the AOSP camera ignores the hint — as documented, it is best-effort
 - `invalid_options` for `mediaType: 'mixed'` on capture
 
-### Android — emulator, API 31
+The UI tests also pass on a release build minified by R8, without any keep rules for this package.
+
+### Android — emulator, API 24 and 31
 
 The `ACTION_OPEN_DOCUMENT` fallback engages (the photo picker is absent), returns a
-`com.android.providers.media.documents` URI, and copies to cache like any other asset.
+`com.android.providers.media.documents` URI, and copies to cache like any other asset. Picking one photo and
+several, cancelling, resizing, cropping in both themes, `cropImage`, `compressMedia`, and shooting with and
+without a crop were driven by hand on both. On API 31, so were returning through the launcher with the picker
+open and "Don't keep activities".
 
-### iOS — simulator, iOS 26
+### Android — emulator, API 25 to 30
 
-14 passing tests, no permission prompt beyond the system camera alert.
+The library tests pass on API 26, 27 and 30. What fails elsewhere is the emulator's own video code:
+
+| API | Library tests | A real clip over its budget |
+| --- | --- | --- |
+| 24, 25 | The H.264 encoder crashes while the tests write their own clip; the rest pass | `compress_failed` |
+| 26, 27 | Pass | The encoder fails and leaves the transcoder waiting; `compress_failed` after 30 seconds |
+| 28, 29 | All but those that compress a video. The only encoder gives a 1x1 surface, a known emulator bug | `compress_failed` |
+| 30 | Pass | Compressed under its budget, sound included |
+
+After each `compress_failed` the next call works.
+
+The API 36 emulator compresses a real clip too, but only one without B-frames. Its `c2.goldfish.h264.decoder` returns
+reordered frames out of order, and the call resolves with `compress_failed` and `Timestamps must be monotonically
+increasing`. The `c2.android.avc.decoder` on the same emulator returns them in order.
+
+On a slow host the video tests can fail while they write their own clip: Android gives up on an encoder that is fed
+too slowly (`previous call to queue exceeded timeout` in logcat). Compiling the test app first avoids it:
+`adb shell cmd package compile -m speed -f com.mediapicker.test`.
+
+### iOS — simulator, iOS 26 and 27
+
+Every test passes on an iPhone with iOS 26.5 and 27.2 and on an iPad with iOS 27.2, with no permission prompt
+beyond the system camera alert.
 
 - picking one photo and three, cropping after a pick, `includeBase64`/`includeExif`/`includeExtra`,
   `maxWidth`/`quality`
@@ -185,6 +215,9 @@ overrides honoured), CocoaPods links the pod, and both platforms build. The merg
 namespaces the FileProvider to the app's own id and declares no camera or storage permission. Picking and
 capturing a photo both work on an emulator; on the iOS simulator the module loads and round-trips.
 
+On **Expo SDK 58 / RN 0.88** and a bare **RN 0.89** app, the packed tarball builds and loads on both platforms and
+its calls resolve. No picker was opened there.
+
 ### Not verified anywhere
 
 On iOS, that a real shutter calls the delegate at all — every line that runs after it is covered above, but
@@ -198,7 +231,7 @@ native sources, the podspec and the Expo plugin are published. `src` has to ship
 codegen reads the TurboModule spec out of it when the consuming app builds. `prepare` runs `bob build`,
 which npm invokes before packing, so a stale `lib` can't be published.
 
-1. Merge to `main` and wait for CI to pass on all three jobs.
+1. Merge to `main` and wait for every CI job to pass.
 2. Set `version` in `package.json`, and in `CHANGELOG.md` replace `Unreleased` with the date and point the
    version's compare link at the new tag.
 3. Point the README's GIFs at `main`. npm shows the README but not `docs/`, so relative image paths break
@@ -212,7 +245,7 @@ which npm invokes before packing, so a stale `lib` can't be published.
 4. Pack, publish and tag:
 
    ```bash
-   npm pack --dry-run   # 58 files, no build output, no example app, no GIFs
+   npm pack --dry-run   # 61 files, no build output, no example app, no GIFs
    npm publish
    git tag "v$(node -p "require('./package.json').version")" && git push --tags
    ```

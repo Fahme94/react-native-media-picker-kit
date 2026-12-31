@@ -87,7 +87,7 @@ internal class CameraCapture(private val context: Context) {
         mime = MediaFiles.mimeType(context, returned)
           .takeIf { it != "application/octet-stream" }
           ?: if (isVideo) "video/mp4" else "image/jpeg"
-        file = MediaFiles.copyToCache(context, returned, MediaFiles.extensionFor(mime, false))
+        file = MediaFiles.copyToCache(context, returned, MediaFiles.extensionFor(mime))
         if (!file.exists() || file.length() == 0L) {
           file.delete()
           return null
@@ -100,22 +100,6 @@ internal class CameraCapture(private val context: Context) {
         return null
       }
     }
-    return process(file, mime, options)
-  }
-
-  private fun process(source: File, mime: String, options: ReadableMap): Processed {
-    if (MediaFiles.isVideo(mime)) return Processed(source, mime, source.name)
-
-    val forceJpg = options.flag("forceJpg", true)
-    val file = ImageProcessing.processImage(
-      context = context,
-      source = source,
-      mime = mime,
-      maxWidth = options.intOr("maxWidth", 0),
-      maxHeight = options.intOr("maxHeight", 0),
-      quality = options.doubleOr("quality", 1.0),
-      forceJpg = forceJpg
-    )
-    return Processed(file, if (forceJpg) "image/jpeg" else mime, file.name)
+    return ImageProcessing.process(context, file, mime, null, options)
   }
 }

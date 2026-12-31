@@ -56,8 +56,8 @@ you get back fewer edited images than the user thinks they chose, with nothing t
 | --- | --- | --- |
 | `cropperToolbarTitle` | `'Edit Photo'` | |
 | `cropperTheme` | `'system'` | **Android only.** `'dark'` for a black crop screen, see below |
-| `cropperToolbarColor` | `'#424242'` | Android toolbar background / iOS accent |
-| `cropperActiveWidgetColor` | `'#FFFFFF'` | Android toolbar icons |
+| `cropperToolbarColor` | `'#424242'` | **Android only.** Toolbar background |
+| `cropperActiveWidgetColor` | `'#FFFFFF'` | **Android only.** Toolbar icons |
 | `cropperChooseText` | `'Choose'` | Confirm button label, both platforms |
 | `cropperCancelText` | `'Cancel'` | **iOS only** — the Android cropper uses an unlabelled back arrow |
 | `cropperCircleOverlay` | `false` | Circular mask over a square crop |

@@ -3,9 +3,14 @@ package com.mediapicker
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Rect
+import android.graphics.RectF
 import androidx.exifinterface.media.ExifInterface
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -19,8 +24,38 @@ object ImageProcessing {
   private const val MIN_IMAGE_EDGE = 64
 
   /**
+   * A pick or a shot with the caller's maxWidth, maxHeight, quality and forceJpg
+   * applied. Its type and extension are read off the file that came out, since a
+   * re-encode does not always land on the format that was asked about. Without a
+   * [name] of its own it is called what the file is called. Video passes through.
+   */
+  internal fun process(
+    context: Context,
+    source: File,
+    mime: String,
+    name: String?,
+    options: ReadableMap
+  ): Processed {
+    val file = if (MediaFiles.isVideo(mime)) source else processImage(
+      context = context,
+      source = source,
+      mime = mime,
+      maxWidth = options.intOr("maxWidth", 0),
+      maxHeight = options.intOr("maxHeight", 0),
+      quality = options.doubleOr("quality", 1.0),
+      forceJpg = options.flag("forceJpg", true)
+    )
+    return Processed(
+      file,
+      if (file == source) mime else MediaFiles.mimeForPath(file.name),
+      MediaFiles.withExtension(name ?: file.name, file.extension)
+    )
+  }
+
+  /**
    * Resize and/or re-encode in place. Returns the file that should be reported
-   * back to JS — the original when no work was required.
+   * back to JS — the original when no work was required. Throws when a JPEG was
+   * asked for and the source cannot be read as an image.
    */
   fun processImage(
     context: Context,
@@ -31,15 +66,19 @@ object ImageProcessing {
     quality: Double,
     forceJpg: Boolean
   ): File {
-    val needsResize = maxWidth > 0 || maxHeight > 0
-    val needsRecode = quality < 1.0 || (forceJpg && mime != "image/jpeg")
-    if (!needsResize && !needsRecode) return source
     if (mime == "image/gif") return source // re-encoding would drop the animation
 
     // Sized upright: the bitmap is rotated below, so sizing it by the stored
     // (sensor-oriented) pixels would squash every portrait camera shot.
     val (srcW, srcH) = imageDimensions(source)
-    if (srcW <= 0 || srcH <= 0) return source
+    if (srcW <= 0 || srcH <= 0) {
+      check(!forceJpg) { "Could not read the image" }
+      return source
+    }
+
+    val needsResize = maxWidth > 0 || maxHeight > 0
+    val needsRecode = quality < 1.0 || (forceJpg && mime != "image/jpeg")
+    if (!needsResize && !needsRecode) return source
 
     val targetW = if (maxWidth > 0) maxWidth else srcW
     val targetH = if (maxHeight > 0) maxHeight else srcH
@@ -53,7 +92,7 @@ object ImageProcessing {
       inSampleSize = sampleSizeFor(srcW, srcH, targetW, targetH)
     }
     var bitmap = BitmapFactory.decodeFile(source.absolutePath, decodeOptions) ?: return source
-    bitmap = applyExifRotation(source, bitmap)
+    bitmap = applyExifOrientation(source, bitmap)
 
     if (scale < 1.0) {
       val w = (srcW * scale).toInt().coerceAtLeast(1)
@@ -66,6 +105,7 @@ object ImageProcessing {
     }
 
     val usePng = !forceJpg && mime == "image/png"
+    if (!usePng) bitmap = onWhite(bitmap)
     val output = MediaFiles.newCacheFile(context, if (usePng) "png" else "jpg")
     FileOutputStream(output).use { out ->
       bitmap.compress(
@@ -75,7 +115,7 @@ object ImageProcessing {
       )
     }
     bitmap.recycle()
-    if (source.absolutePath != output.absolutePath) source.delete()
+    source.delete()
     return output
   }
 
@@ -91,27 +131,40 @@ object ImageProcessing {
     return sample
   }
 
-  private fun exifDegrees(file: File): Float = try {
-    when (ExifInterface(file.absolutePath).getAttributeInt(
-      ExifInterface.TAG_ORIENTATION,
-      ExifInterface.ORIENTATION_NORMAL
-    )) {
-      ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-      ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-      ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-      else -> 0f
+  /** How the stored pixels have to be mirrored, then turned, to be seen upright. */
+  private class Orientation(val flipped: Boolean, val degrees: Int) {
+    fun matrix() = Matrix().apply {
+      if (flipped) postScale(-1f, 1f)
+      postRotate(degrees.toFloat())
     }
-  } catch (_: Exception) {
-    0f
   }
 
-  private fun applyExifRotation(file: File, bitmap: Bitmap): Bitmap {
-    val degrees = exifDegrees(file)
-    if (degrees == 0f) return bitmap
-    val matrix = Matrix().apply { postRotate(degrees) }
-    val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-    if (rotated != bitmap) bitmap.recycle()
-    return rotated
+  private fun orientationOf(file: File): Orientation = try {
+    ExifInterface(file.absolutePath).let { Orientation(it.isFlipped, it.rotationDegrees) }
+  } catch (_: Exception) {
+    Orientation(false, 0)
+  }
+
+  private fun applyExifOrientation(file: File, bitmap: Bitmap): Bitmap {
+    val orientation = orientationOf(file)
+    if (!orientation.flipped && orientation.degrees == 0) return bitmap
+    val upright = Bitmap.createBitmap(
+      bitmap, 0, 0, bitmap.width, bitmap.height, orientation.matrix(), true
+    )
+    if (upright != bitmap) bitmap.recycle()
+    return upright
+  }
+
+  /** JPEG has no transparency, and the encoder turns it black. iOS turns it white. */
+  private fun onWhite(bitmap: Bitmap): Bitmap {
+    if (!bitmap.hasAlpha()) return bitmap
+    val opaque = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+    Canvas(opaque).apply {
+      drawColor(Color.WHITE)
+      drawBitmap(bitmap, 0f, 0f, null)
+    }
+    bitmap.recycle()
+    return opaque
   }
 
   /**
@@ -120,7 +173,8 @@ object ImageProcessing {
    * still overflows does the frame get halved and searched again.
    *
    * Runs after processImage(), so maxWidth/quality have already been honoured
-   * and this only takes away what the byte budget demands.
+   * and this only takes away what the byte budget demands. [source] is left in
+   * place; whether it is still needed is the caller's to know.
    */
   fun compressImage(
     context: Context,
@@ -150,7 +204,7 @@ object ImageProcessing {
       val decoded = BitmapFactory.decodeFile(source.absolutePath, decodeOptions) ?: break
       // processImage() strips EXIF whenever it re-encodes, so this is a no-op on
       // an image it touched and the real rotation on one it passed through.
-      val bitmap = applyExifRotation(source, decoded)
+      val bitmap = onWhite(applyExifOrientation(source, decoded))
       encoded = encodeUnderLimit(bitmap, maxBytes)
       bitmap.recycle()
       if (encoded != null || minOf(width, height) / 2 < MIN_IMAGE_EDGE) break
@@ -163,7 +217,6 @@ object ImageProcessing {
     )
     val output = MediaFiles.newCacheFile(context, "jpg")
     output.writeBytes(bytes)
-    MediaFiles.deleteIfOurs(context, source)
     return output
   }
 
@@ -192,13 +245,28 @@ object ImageProcessing {
     return best
   }
 
-  /** Upright size — what the image displays as once its EXIF rotation is applied. */
+  /**
+   * Upright size — what the image displays as once its EXIF rotation is applied.
+   * Zero for a file that cannot be read as an image.
+   */
   fun imageDimensions(file: File): Pair<Int, Int> {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.absolutePath, bounds)
-    val degrees = exifDegrees(file)
-    val quarterTurn = degrees == 90f || degrees == 270f
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return 0 to 0
+    val quarterTurn = orientationOf(file).degrees % 180 != 0
     return if (quarterTurn) bounds.outHeight to bounds.outWidth else bounds.outWidth to bounds.outHeight
+  }
+
+  /** Where a rectangle measured on the stored pixels of [file] sits once it is upright. */
+  fun upright(rect: Rect, file: File): Rect {
+    val stored = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, stored)
+    val matrix = orientationOf(file).matrix()
+    val whole = RectF(0f, 0f, stored.outWidth.toFloat(), stored.outHeight.toFloat())
+    matrix.mapRect(whole)
+    // Turning is around the corner, which leaves the photo beside it.
+    matrix.postTranslate(-whole.left, -whole.top)
+    return Rect().also { RectF(rect).apply(matrix::mapRect).round(it) }
   }
 
   fun exifMap(file: File): WritableMap {

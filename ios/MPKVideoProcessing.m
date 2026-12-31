@@ -81,7 +81,6 @@ static const CGFloat kSizeSafetyMargin = 0.90;
     unsigned long long produced = [MPKMediaFiles fileSizeAtPath:output];
     if (produced <= maxBytes) {
       if (progress) progress(1.0);
-      [MPKMediaFiles removeIfTemporary:path];
       return output;
     }
     // Scale the next request by how far this pass actually missed, keeping the

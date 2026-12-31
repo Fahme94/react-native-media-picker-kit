@@ -113,6 +113,12 @@
       completion(nil, nil, isVideo, copyError.localizedDescription);
       return;
     }
+    // A load can finish without an error and still leave nothing in the file.
+    if ([MPKMediaFiles fileSizeAtPath:destination] == 0) {
+      [MPKMediaFiles removeIfTemporary:destination];
+      completion(nil, nil, isVideo, @"The selected file is empty");
+      return;
+    }
     completion(destination, url.lastPathComponent ?: destination.lastPathComponent, isVideo, nil);
   }];
 }
