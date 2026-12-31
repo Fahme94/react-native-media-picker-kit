@@ -90,6 +90,10 @@ class PickerUiTest {
 
   @Before
   fun waitForModule() {
+    // The home screen of a slow emulator can stop responding while it boots. The
+    // system's message about that then stays in front of the app in every test.
+    device.findObject(By.res("android:id/aerr_close"))?.click()
+
     // The app renders this only after a native round trip came back, so the
     // TurboModule is known to be loaded before any test taps a button.
     if (device.wait(Until.findObject(By.textContains("native round trip OK")), 60_000) != null) return
