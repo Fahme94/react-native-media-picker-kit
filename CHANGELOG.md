@@ -4,7 +4,7 @@ All notable changes to this package. The format follows [Keep a Changelog](https
 and from 1.0.0 the package follows [Semantic Versioning](https://semver.org/): option names, result fields
 and error codes only change in a major version.
 
-## [Unreleased]
+## [1.1.0] - 2027-01-01
 
 ### Added
 
@@ -177,6 +177,7 @@ The API is now stable. Nothing a caller uses changes from 0.2.2 apart from the o
 
 First release: `pickMedia`, `captureMedia`, `cropImage` and `cleanTempFiles`, with the Expo config plugin.
 
+[1.1.0]: https://github.com/Fahme94/react-native-media-picker-kit/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/Fahme94/react-native-media-picker-kit/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Fahme94/react-native-media-picker-kit/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Fahme94/react-native-media-picker-kit/compare/v0.2.2...v1.0.0
