@@ -22,11 +22,18 @@ jobs:
         with:
           node-version: 22
           cache: yarn
+          cache-dependency-path: |
+            yarn.lock
+            example/yarn.lock
       - run: yarn install --frozen-lockfile
       - run: yarn lint
       - run: yarn typecheck
       - run: yarn test --coverage
       - run: yarn prepare
+      - run: yarn install --frozen-lockfile
+        working-directory: example
+      - run: yarn lint && yarn test
+        working-directory: example
 
   android:
     name: Android build and instrumented tests
