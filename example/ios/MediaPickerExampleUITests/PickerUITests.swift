@@ -76,7 +76,15 @@ final class PickerUITests: XCTestCase {
   }
 
   private func report(_ name: String, _ json: String?) {
-    print("RESULT[\(name)]: \(json ?? "<none>")")
+    print("RESULT[\(name)]: \(json ?? "<none>, \(onScreen)")")
+  }
+
+  /// Tells a tap the gallery missed apart from a call that is still running, or
+  /// that resolved with something the test was not waiting for.
+  private var onScreen: String {
+    let gallery = app.images["PXGGridLayout-Info"].firstMatch.exists ? "open" : "closed"
+    let log = resultText(containing: "running…", timeout: 1) ?? resultText(containing: "\"didCancel\"", timeout: 1)
+    return "gallery \(gallery), app shows: \(log ?? "no call")"
   }
 
   // MARK: - tests
@@ -98,7 +106,7 @@ final class PickerUITests: XCTestCase {
 
     // TOCropViewController's confirm button carries the cropperChooseText option.
     let choose = app.buttons["Choose"]
-    XCTAssertTrue(choose.waitForExistence(timeout: 30), "cropper never appeared")
+    XCTAssertTrue(choose.waitForExistence(timeout: 30), "cropper never appeared, \(onScreen)")
     choose.tap()
 
     let json = resultText(containing: "cropRect", timeout: 45)
@@ -158,7 +166,7 @@ final class PickerUITests: XCTestCase {
     tapPickerCell(0)
 
     let choose = app.buttons["Choose"]
-    XCTAssertTrue(choose.waitForExistence(timeout: 30), "cropper never appeared")
+    XCTAssertTrue(choose.waitForExistence(timeout: 30), "cropper never appeared, \(onScreen)")
     choose.tap()
 
     let json = nextResult(after: nil, containing: "cropRect")
